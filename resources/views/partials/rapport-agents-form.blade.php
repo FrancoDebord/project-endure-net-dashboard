@@ -39,13 +39,23 @@
                 <input type="checkbox" name="kobo" value="1" checked> Inclure Accumulation MII (Kobo)
             </label>
         </div>
-        <div class="flex gap-2 shrink-0">
-            <button type="submit" name="format" value="html"
-                    class="px-4 py-2 rounded-lg text-sm font-semibold border-2 whitespace-nowrap"
-                    style="border-color:var(--red);color:var(--red)">Aperçu / imprimer</button>
-            <button type="submit" name="format" value="pdf"
-                    class="px-4 py-2 rounded-lg text-sm font-semibold text-white whitespace-nowrap"
-                    style="background:var(--red)">⬇ Télécharger le PDF</button>
+        <div class="flex flex-col gap-2 shrink-0">
+            <div class="flex items-center gap-2">
+                <span class="text-[11px] font-semibold text-gray-500 w-16">Synthèse</span>
+                <button type="submit" name="format" value="html" formaction="{{ route('suivi6.rapport-synthese') }}"
+                        class="px-3 py-1.5 rounded-lg text-xs font-semibold border-2 whitespace-nowrap"
+                        style="border-color:var(--red);color:var(--red)">Aperçu</button>
+                <button type="submit" name="format" value="pdf" formaction="{{ route('suivi6.rapport-synthese') }}"
+                        class="px-3 py-1.5 rounded-lg text-xs font-semibold text-white whitespace-nowrap"
+                        style="background:var(--red)" title="Résumé par date et par tablette (1 page)">⬇ PDF synthèse</button>
+            </div>
+            <div class="flex items-center gap-2">
+                <span class="text-[11px] font-semibold text-gray-500 w-16">Détaillé</span>
+                <button type="submit" name="format" value="html" formaction="{{ route('suivi6.rapport-agents') }}"
+                        class="px-3 py-1.5 rounded-lg text-xs font-semibold border-2 whitespace-nowrap border-gray-300 text-gray-600">Aperçu</button>
+                <button type="submit" name="format" value="pdf" formaction="{{ route('suivi6.rapport-agents') }}"
+                        class="px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap bg-gray-700 text-white">⬇ PDF détaillé</button>
+            </div>
         </div>
     </form>
 </section>

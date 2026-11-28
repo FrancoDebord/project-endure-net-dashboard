@@ -26,6 +26,110 @@ class RapportAgentsController extends Controller
         private AccumulationMiiService $accum,
     ) {}
 
+    /**
+     * GET /suivi-6-mois/rapport-synthese — synthèse courte pour la direction :
+     * un tableau par date, puis le même par tablette.
+     */
+    public function synthese(Request $request)
+    {
+        set_time_limit(600);
+
+        $parse = function (?string $v) {
+            try { return $v ? Carbon::parse($v)->format('Y-m-d') : null; } catch (\Throwable) { return null; }
+        };
+        $debut = $parse($request->query('date_debut')) ?? now()->format('Y-m-d');
+        $fin   = $parse($request->query('date_fin')) ?? $debut;
+        if ($fin < $debut) [$debut, $fin] = [$fin, $debut];
+        $withKobo = $request->boolean('kobo', true);
+
+        $day      = fn(?string $d) => substr((string) $d, 0, 10);
+        $inRange  = fn(?string $d) => ($d = substr((string) $d, 0, 10)) !== '' && $d >= $debut && $d <= $fin;
+        $agentKey = fn(?string $a) => strtoupper(preg_replace('/[\s.]+/', '', (string) $a));
+
+        // Cohorte A : un enregistrement par ménage visité
+        $allA  = collect($this->fuA->loadAll()['timepoints'][self::TP]['households']);
+        $rowsA = $allA->filter(fn($h) => $inRange($h['date']))->map(fn($h) => [
+            'day'    => $day($h['date']),
+            'tablet' => ($h['tablet'] ?? '') ?: '(non renseignée)',
+            'hh'     => $h['id'],
+            'found'  => ($h['hhPresent'] ?? '') === '1',
+            'nets'   => (int) $h['f7Count'],
+        ]);
+
+        // Cohorte B n'a pas de champ tablette : déduite des initiales de l'agent en Cohorte A
+        // (tablette utilisée le même jour, à défaut la plus fréquente)
+        $withTab = $allA->filter(fn($h) => ($h['tablet'] ?? '') !== '' && $h['agent'] !== '');
+        $mostUsed = fn(Collection $g) => $g->countBy('tablet')->sortDesc()->keys()->first();
+        $tabByAgentDay = $withTab->groupBy(fn($h) => $agentKey($h['agent']) . '|' . $day($h['date']))->map($mostUsed);
+        $tabByAgent    = $withTab->groupBy(fn($h) => $agentKey($h['agent']))->map($mostUsed);
+
+        // Cohorte B : une instance Form 10 par moustiquaire retirée
+        $rowsB = collect($this->fuB->loadAll()['timepoints'][self::TP]['netRows'])
+            ->filter(fn($r) => $inRange($r['date']))
+            ->map(function ($r) use ($day, $agentKey, $tabByAgentDay, $tabByAgent) {
+                $k = $agentKey($r['agent']);
+                $t = $tabByAgentDay->get($k . '|' . $day($r['date'])) ?? $tabByAgent->get($k);
+                return ['day' => $day($r['date']), 'hh' => $r['hh'],
+                        'tablet' => $t ?: 'Cohorte B · ' . ($k ?: '?'), 'inferred' => (bool) $t];
+            });
+
+        // Accumulation MII (Kobo) : pas de numéro de tablette dans le formulaire → binôme
+        $koboError = null;
+        $rowsK = collect();
+        if ($withKobo) {
+            try {
+                $rowsK = collect($this->accum->loadAll()['activity'] ?? [])
+                    ->filter(fn($s) => $inRange($s['date']) && $s['status'] === 'realise')
+                    ->map(fn($s) => ['day' => $day($s['date']), 'hh' => $s['hh'], 'tablet' => 'Kobo · ' . $s['binome']]);
+            } catch (\Throwable $e) {
+                $koboError = 'Données Kobo indisponibles : ' . $e->getMessage();
+            }
+        }
+
+        $measure = function (Collection $a, Collection $b, Collection $k) {
+            $hhB = $b->pluck('hh')->unique()->count();
+            return [
+                'visited' => $a->count() + $hhB,
+                'found'   => $a->where('found', true)->count() + $hhB,
+                'netsA'   => $a->sum('nets'),
+                'netsB'   => $b->count(),
+                'accum'   => $k->pluck('hh')->unique()->count(),
+            ];
+        };
+
+        $dates  = $rowsA->pluck('day')->merge($rowsB->pluck('day'))->merge($rowsK->pluck('day'))->unique()->sort()->values();
+        $byDate = $dates->map(fn($d) => ['label' => $d] + $measure(
+            $rowsA->where('day', $d), $rowsB->where('day', $d), $rowsK->where('day', $d)))->all();
+
+        $tablets  = $rowsA->pluck('tablet')->merge($rowsB->pluck('tablet'))->unique()->sort(SORT_NATURAL)->values()
+            ->merge($rowsK->pluck('tablet')->unique()->sort(SORT_NATURAL)->values());
+        $byTablet = $tablets->map(fn($t) => ['label' => $t] + $measure(
+            $rowsA->where('tablet', $t), $rowsB->where('tablet', $t), $rowsK->where('tablet', $t)) + [
+            'inferred' => $rowsB->where('tablet', $t)->contains('inferred', true),
+        ])->all();
+
+        $total = $measure($rowsA, $rowsB, $rowsK);
+
+        $fmt = fn(string $d) => Carbon::parse($d)->locale('fr')->isoFormat('dddd D MMMM YYYY');
+        $periodLabel = $debut === $fin ? 'Journée du ' . $fmt($debut) : 'Du ' . $fmt($debut) . ' au ' . $fmt($fin);
+
+        $viewData = compact('debut', 'fin', 'periodLabel', 'byDate', 'byTablet', 'total', 'withKobo', 'koboError') + [
+            'hasInferredB' => $rowsB->contains('inferred', true),
+            'generatedAt'  => now()->locale('fr')->isoFormat('D MMMM YYYY [à] HH:mm'),
+            'printMode'    => $request->query('format') === 'html',
+        ];
+
+        if ($viewData['printMode']) {
+            return response()->view('rapport-synthese-pdf', $viewData);
+        }
+
+        $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('rapport-synthese-pdf', $viewData);
+        $pdf->setPaper('A4', 'portrait');
+        $pdf->setOption(['isHtml5ParserEnabled' => true, 'isRemoteEnabled' => false, 'isPhpEnabled' => false,
+                         'defaultFont' => 'dejavu sans', 'dpi' => 96]);
+        return $pdf->download('synthese-suivi6_' . ($debut === $fin ? $debut : "{$debut}_au_{$fin}") . '.pdf');
+    }
+
     /** GET /suivi-6-mois/rapport-agents?date_debut=&date_fin=&kobo=1&format=pdf|html */
     public function show(Request $request)
     {
