@@ -9,6 +9,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\GpsExportController;
 use App\Http\Controllers\InspectionController;
 use App\Http\Controllers\QueriesController;
+use App\Http\Controllers\RapportAgentsController;
 use App\Http\Controllers\RapportBrasController;
 use App\Http\Controllers\SuiviCohorteController;
 use Illuminate\Support\Facades\Route;
@@ -61,6 +62,9 @@ Route::middleware('auth')->group(function () {
     Route::post('/cohorte-b/selection/reset',             [CohortBSelectionController::class, 'reset'])->name('cb.selection.reset');
     Route::get('/cohorte-b/selection/draws/{draw}/csv',     [CohortBSelectionController::class, 'exportDraw'])->whereNumber('draw')->name('cb.selection.draw-csv');
     Route::post('/cohorte-b/selection/{row}/release',     [CohortBSelectionController::class, 'releaseOne'])->whereNumber('row')->name('cb.selection.release-one');
+
+    // Suivi 6 mois — rapport d'activité des agents de terrain (journalier ou par période)
+    Route::get('/suivi-6-mois/rapport-agents', [RapportAgentsController::class, 'show'])->name('suivi6.rapport-agents');
 
     // Suivi 6 mois — formulaire Kobo « Accumulation, stockage et utilisation des MII »
     Route::get('/accumulation-mii',                          [AccumulationMiiController::class, 'index'])->name('accumulation.index');

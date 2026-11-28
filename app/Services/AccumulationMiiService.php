@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Http;
  */
 class AccumulationMiiService
 {
-    public const COMPUTED_KEY = 'kobo.accum.computed';
+    public const COMPUTED_KEY = 'kobo.accum.computed.v2';
     private const CACHE_KEYS  = ['kobo.accum.asset', 'kobo.accum.subs', 'kobo.accum.csv.menages.csv', 'kobo.accum.csv.agents_terrain.csv'];
 
     public const STATUS_LABELS = [
@@ -306,7 +306,17 @@ class AccumulationMiiService
             'date' => $d, 'submissions' => $g->count(), 'realise' => $g->where('_status', 'realise')->count(),
         ])->sortKeys()->values()->all();
 
+        // Journal de toutes les soumissions (rapport d'activité des agents par période)
+        $activity = $subs->map(fn($s) => [
+            'date'    => $s['_date'],
+            'binome'  => $s['_binomeLabel'] ?: ($s['_binome'] ?: '(non renseigné)'),
+            'status'  => $s['_status'],
+            'hh'      => (string) ($s['household_id'] ?? ''),
+            'village' => $villageLbl[($targets->get($s['household_id'] ?? '') ?? [])['village'] ?? ''] ?? '—',
+        ])->values()->all();
+
         return [
+            'activity'    => $activity,
             'households'  => $households->sortBy(fn($h) => [$h['village'], $h['grappe'], $h['id']])->values()->all(),
             'summary'     => $progress($households) + ['submissions' => $subs->count(), 'outside' => $subs->filter(fn($s) => !$targets->has($s['household_id'] ?? ''))->count()],
             'byVillage'   => $groupProgress('village'),

@@ -119,7 +119,7 @@ class CohortAFollowUpService
      * Charge tous les suivis Cohorte A.
      * @return array{households: Collection, timepoints: array, dags: array}
      */
-    public const COMPUTED_CACHE_KEY = 'cohortA.followup.computed.v2';
+    public const COMPUTED_CACHE_KEY = 'cohortA.followup.computed.v3';
 
     public function loadAll(): array
     {
@@ -357,6 +357,7 @@ class CohortAFollowUpService
                 'status'        => $status,
                 'date'          => $date,
                 'agent'         => strtoupper($agent),
+                'tablet'        => strtoupper(trim($m['a_tablette_id'] ?? '')),
                 'forms'         => $forms,
                 'missing'       => $missing,
                 'hhPresent'     => $m['fu_hh_present'] ?? '',

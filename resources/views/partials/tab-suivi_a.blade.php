@@ -26,6 +26,8 @@
             </div>
         </section>
 
+        @include('partials.rapport-agents-form', ['uid' => 'suivi-a'])
+
         {{-- ── Vue d'ensemble longitudinale ─────────────────────────────────── --}}
         <section class="card overflow-hidden mb-6">
             <div class="px-5 pt-4 pb-2">

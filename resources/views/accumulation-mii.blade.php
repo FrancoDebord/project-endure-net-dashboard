@@ -88,6 +88,7 @@
 
 {{-- ════════════════════════════ AVANCEMENT ════════════════════════════ --}}
 @if ($tab === 'avancement')
+    @include('partials.rapport-agents-form', ['uid' => 'accum'])
     @php $s = $data['summary']; @endphp
     <section class="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-4">
         <div class="card p-4 border-t-4" style="border-color:var(--red)">
