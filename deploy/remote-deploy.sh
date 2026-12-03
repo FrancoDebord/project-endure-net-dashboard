@@ -33,8 +33,6 @@ log "Contrôles ($APP_DIR, $("$PHP" -r 'echo PHP_VERSION;'))"
     || { echo "PHP 8.2 minimum requis en ligne de commande : définissez PHP_BIN (secret LWS_PHP_BIN)."; exit 1; }
 [ -f .env ] || { echo "Fichier .env absent dans $APP_DIR : déploiement arrêté."; exit 1; }
 
-env_get() { grep -E "^$1=" .env | tail -n 1 | cut -d= -f2- | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"; }
-
 # Clés présentes dans .env.example mais absentes du .env du serveur (nouvelles fonctionnalités)
 # (pas de « <(…) » : /dev/fd est absent sur l'hébergement LWS)
 missing=$(grep -oE '^[A-Z0-9_]+=' .env.example | sort -u | while read -r k; do
@@ -42,16 +40,48 @@ missing=$(grep -oE '^[A-Z0-9_]+=' .env.example | sort -u | while read -r k; do
 done)
 [ -z "$missing" ] || echo "⚠ Clés absentes du .env du serveur (à compléter si la fonctionnalité est utilisée) : $missing"
 
-# ── 2. Sauvegarde de la base ─────────────────────────────────────────────────
+# ── 2. Base de données : identifiants et cohérence .env / cache ─────────────
+# Identifiants lus par Laravel lui-même, indépendamment de la mise en forme du .env
+# (espaces, guillemets, fins de ligne Windows…). Valeurs encodées en base64.
+laravel_db() {
+    "$PHP" -r '
+        error_reporting(E_ALL & ~E_DEPRECATED);
+        require "vendor/autoload.php";
+        $app = require "bootstrap/app.php";
+        $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+        $c = config("database.connections." . config("database.default"));
+        foreach (["host", "port", "database", "username", "password"] as $k) {
+            echo $k, " ", base64_encode((string) ($c[$k] ?? "")), "\n";
+        }'
+}
+db_get()  { printf '%s\n' "$1" | awk -v k="$2" '$1 == k { print $2 }' | base64 -d; }
+db_desc() { echo "base « $(db_get "$1" database) » sur $(db_get "$1" host):$(db_get "$1" port), utilisateur « $(db_get "$1" username) »"; }
+
+# conf     : configuration utilisée actuellement par le site (cache de configuration s'il existe)
+# conf_env : configuration que donnera le .env une fois les caches reconstruits (étape 4)
+conf="$(laravel_db)" || { echo "Configuration de la base illisible par Laravel : déploiement arrêté."; exit 1; }
+conf_env="$(APP_CONFIG_CACHE="storage/framework/no-config-cache.php" laravel_db)" \
+    || { echo "Configuration du .env illisible par Laravel : déploiement arrêté."; exit 1; }
+if [ "$conf" != "$conf_env" ]; then
+    echo "✖ Le .env du serveur ne donne pas la même base que celle utilisée par le site (cache de configuration) :"
+    echo "    site actuel : $(db_desc "$conf")"
+    echo "    .env        : $(db_desc "$conf_env")"
+    echo "  Reconstruire les caches casserait le site : corriger les lignes DB_* du .env, puis relancer. Rien n'a été modifié."
+    exit 1
+fi
+db="$(db_get "$conf" database)"; port="$(db_get "$conf" port)"
+[ -n "$db" ] && [ -n "$(db_get "$conf" username)" ] || { echo "Base ou utilisateur non défini dans la configuration Laravel : déploiement arrêté."; exit 1; }
+echo "Base : $(db_desc "$conf")"
+
+# ── Sauvegarde de la base ────────────────────────────────────────────────────
 if [ "${SKIP_BACKUP:-0}" != "1" ]; then
     log "Sauvegarde de la base"
     command -v mysqldump >/dev/null || { echo "mysqldump introuvable : impossible de sauvegarder (SKIP_BACKUP=1 pour forcer)."; exit 1; }
     mkdir -p "$BACKUP_DIR" && chmod 700 "$BACKUP_DIR"
-    db="$(env_get DB_DATABASE)"; port="$(env_get DB_PORT || true)"
     file="$BACKUP_DIR/$db-$STAMP.sql.gz"
-    MYSQL_PWD="$(env_get DB_PASSWORD || true)" mysqldump --single-transaction --quick --no-tablespaces --routines \
-        -h "$(env_get DB_HOST)" -P "${port:-3306}" -u "$(env_get DB_USERNAME)" "$db" \
-        | gzip > "$file"
+    MYSQL_PWD="$(db_get "$conf" password)" mysqldump --single-transaction --quick --no-tablespaces --routines \
+        -h "$(db_get "$conf" host)" -P "${port:-3306}" -u "$(db_get "$conf" username)" "$db" \
+        | gzip > "$file" || { rm -f "$file"; echo "Échec de la sauvegarde : déploiement arrêté (rien n'a été modifié dans la base)."; exit 1; }
     [ -s "$file" ] || { echo "Sauvegarde vide : déploiement arrêté."; exit 1; }
     echo "Sauvegarde : $file ($(du -h "$file" | cut -f1))"
     # Rotation : on garde les $KEEP plus récentes
