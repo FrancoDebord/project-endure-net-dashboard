@@ -120,6 +120,9 @@ rsync -rlt --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r \
     --exclude='/.env' --exclude='/storage/' --exclude='/bootstrap/cache/*.php' --exclude='/public/storage' \
     "$WORK/src/" "$APP_DIR/" \
     || { "$PHP" artisan up || true; fail "copie des fichiers interrompue"; }
+# Liste des paquets en cache : à régénérer pour la nouvelle installation (vendor sans paquets de développement),
+# sinon Laravel cherche des paquets absents (ex. « Laravel\Pail\PailServiceProvider not found »)
+rm -f "$APP_DIR/bootstrap/cache/packages.php" "$APP_DIR/bootstrap/cache/services.php"
 log "Fichiers copiés"
 
 # ── Sauvegarde, migrations, caches, remise en ligne ──────────────────────────
