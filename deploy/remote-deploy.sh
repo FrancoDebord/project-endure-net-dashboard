@@ -36,7 +36,10 @@ log "Contrôles ($APP_DIR, $("$PHP" -r 'echo PHP_VERSION;'))"
 env_get() { grep -E "^$1=" .env | tail -n 1 | cut -d= -f2- | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"; }
 
 # Clés présentes dans .env.example mais absentes du .env du serveur (nouvelles fonctionnalités)
-missing=$(comm -23 <(grep -oE '^[A-Z0-9_]+=' .env.example | sort -u) <(grep -oE '^[A-Z0-9_]+=' .env | sort -u) | tr -d '=' | tr '\n' ' ')
+# (pas de « <(…) » : /dev/fd est absent sur l'hébergement LWS)
+missing=$(grep -oE '^[A-Z0-9_]+=' .env.example | sort -u | while read -r k; do
+    grep -q "^$k" .env || printf '%s ' "${k%=}"
+done)
 [ -z "$missing" ] || echo "⚠ Clés absentes du .env du serveur (à compléter si la fonctionnalité est utilisée) : $missing"
 
 # ── 2. Sauvegarde de la base ─────────────────────────────────────────────────

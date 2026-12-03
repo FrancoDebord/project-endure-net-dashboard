@@ -55,12 +55,16 @@ api() {
 # ── Dernière version publiée ─────────────────────────────────────────────────
 json="$(api -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPO/releases/latest")" \
     || { log "GitHub injoignable ou jeton refusé (dépôt $GITHUB_REPO)."; exit 1; }
-read -r TAG TAR_ID SHA_ID < <(printf '%s' "$json" | "$PHP" -r '
+# Pas de « < <(…) » : /dev/fd est absent sur l'hébergement LWS
+parsed="$(printf '%s' "$json" | "$PHP" -r '
     $r = json_decode(stream_get_contents(STDIN), true) ?: [];
     $ids = [];
     foreach ($r["assets"] ?? [] as $a) { $ids[$a["name"]] = $a["id"]; }
-    echo ($r["tag_name"] ?? "-"), " ", ($ids["release.tar.gz"] ?? "-"), " ", ($ids["release.tar.gz.sha256"] ?? "-"), "\n";') || true
-TAG="${TAG:--}"; TAR_ID="${TAR_ID:--}"; SHA_ID="${SHA_ID:--}"
+    echo ($r["tag_name"] ?? "-"), " ", ($ids["release.tar.gz"] ?? "-"), " ", ($ids["release.tar.gz.sha256"] ?? "-");')" \
+    || { log "Réponse de GitHub illisible (PHP : $PHP)."; exit 1; }
+# shellcheck disable=SC2086
+set -- $parsed
+TAG="${1:--}"; TAR_ID="${2:--}"; SHA_ID="${3:--}"
 
 CURRENT="$(cat "$STATE/current" 2>/dev/null || echo aucune)"
 FAILED="$(cat "$STATE/failed" 2>/dev/null || true)"
