@@ -53,11 +53,36 @@ class DashboardController extends Controller
 
     public function __construct(private RedCapService $redcap) {}
 
-    public function index(): View
+    /**
+     * Pages du menu latéral : une page = une section (seule celle-ci est chargée).
+     * clé de section => [slug d'URL, libellé, icône]. La première est la page d'accueil.
+     */
+    public const PAGES = [
+        'baseline'     => ['slug' => null,              'label' => 'Baseline & Distribution', 'icon' => '📋'],
+        'ua'           => ['slug' => 'user-acceptability', 'label' => 'User Acceptability',   'icon' => '✅'],
+        'ae'           => ['slug' => 'adverse-events',  'label' => 'Adverse Events',          'icon' => '⚠️'],
+        'suivi_a'      => ['slug' => 'suivi-cohorte-a', 'label' => 'Suivi Cohorte A',         'icon' => '📊'],
+        'suivi'        => ['slug' => 'suivi-cohorte-b', 'label' => 'Suivi Cohorte B',         'icon' => '🔄'],
+        'rapport'      => ['slug' => 'rapport',         'label' => 'Rapport',                 'icon' => '📈'],
+        'distribution' => ['slug' => 'distribution',    'label' => 'Distribution',            'icon' => '🧺'],
+    ];
+
+    /** URL d'une page du menu latéral */
+    public static function pageUrl(string $tab): string
     {
+        $slug = self::PAGES[$tab]['slug'] ?? null;
+        return $slug ? route('dashboard.page', $slug) : route('dashboard');
+    }
+
+    /** GET / (Baseline & Distribution) et GET /tableau/{slug} */
+    public function index(?string $slug = null): View
+    {
+        $tab = $slug === null ? 'baseline'
+            : (collect(self::PAGES)->search(fn($p) => $p['slug'] === $slug) ?: abort(404));
+
         $cacheWarm = Cache::has('redcap.identification') && Cache::has('redcap.study_nets');
 
-        // Cache froid → squelette (JS lance warmAll puis recharge)
+        // Cache froid → squelette (JS lance warmAll puis recharge la même page)
         if (!$cacheWarm) {
             return view('dashboard-skeleton', [
                 'projectInfo' => Cache::get('redcap.project_info', ['project_title' => 'ENDURE-Net Dashboard']),
@@ -65,10 +90,11 @@ class DashboardController extends Controller
             ]);
         }
 
-        // Cache chaud → shell immédiat, chaque onglet se charge en background via JS
+        // Cache chaud → shell immédiat ; seule la section de la page est chargée via JS
         return view('dashboard-shell', [
             'projectInfo' => $this->redcap->getProjectInfo(),
-            'events'      => self::EVENTS,
+            'tab'         => $tab,
+            'pages'       => self::PAGES,
         ]);
     }
 
@@ -85,11 +111,93 @@ class DashboardController extends Controller
         }
     }
 
+    /** Onglets servis par section() */
+    private const SECTIONS = ['baseline', 'ua', 'ae', 'followup', 'suivi_a', 'suivi', 'rapport', 'distribution'];
+
+    /** Marqueur remplaçant le jeton CSRF dans le HTML mis en cache (partagé entre utilisateurs) */
+    private const CSRF_PLACEHOLDER = '__DASHBOARD_CSRF_TOKEN__';
+
+    /** Durée de vie max. d'un onglet rendu (il est de toute façon invalidé à chaque rafraîchissement REDCap) */
+    private const SECTION_TTL_MIN = 30;
+
     public function section(Request $request, string $tab): \Illuminate\Http\Response
     {
+        abort_unless(in_array($tab, self::SECTIONS, true), 404);
         set_time_limit(300);
-        $this->redcap->warm(array_merge(self::CORE_DATA, self::TAB_DATA[$tab] ?? []));
 
+        // HTML rendu mis en cache par onglet, valable tant que les données REDCap n'ont pas changé
+        // (version) et au plus SECTION_TTL_MIN : à l'expiration, on repasse par warm() qui recharge
+        // les données REDCap expirées. Verrou : les requêtes simultanées attendent le premier rendu.
+        $store  = Cache::store('file');
+        $key    = "dashboard.section.$tab";
+        $cached = $store->get($key);
+
+        if (!is_array($cached) || ($cached['v'] ?? null) !== RedCapService::dataVersion()) {
+            // Préchauffage (seulement ici : Cache::has() sur le cache base de données lit toute la valeur)
+            $this->redcap->warm(array_merge(self::CORE_DATA, self::TAB_DATA[$tab] ?? []));
+            if (in_array($tab, ['followup', 'suivi_a', 'suivi'], true)) {
+                // Les services de suivi préchauffent eux-mêmes leurs événements
+                if ($tab !== 'suivi')   app(CohortAFollowUpService::class)->loadAll();
+                if ($tab !== 'suivi_a') app(\App\Services\CohortBFollowUpService::class)->loadAll();
+            }
+            $version = RedCapService::dataVersion();
+            $fresh   = fn($c) => is_array($c) && ($c['v'] ?? null) === $version;
+            $cached = $store->lock("$key.lock", 300)->block(300, function () use ($store, $key, $version, $fresh, $tab) {
+                $c = $store->get($key);
+                if ($fresh($c)) return $c;
+                $html = self::collapseWhitespace($this->renderSection($tab));
+                $html = str_replace(csrf_token(), self::CSRF_PLACEHOLDER, $html);
+                $c = ['v' => $version, 'html' => $html, 'gz' => null];
+                // Version gzip précalculée si l'onglet ne contient aucun jeton CSRF à personnaliser
+                if (!str_contains($html, self::CSRF_PLACEHOLDER) && function_exists('gzencode')) {
+                    $c['gz'] = gzencode($html, 6);
+                }
+                $store->put($key, $c, now()->addMinutes(self::SECTION_TTL_MIN));
+                return $c;
+            });
+        }
+
+        $headers = [
+            'Content-Type'  => 'text/html; charset=UTF-8',
+            'Vary'          => 'Accept-Encoding',
+            'Cache-Control' => 'private, no-cache',
+        ];
+        $gzipOk = str_contains((string) $request->header('Accept-Encoding'), 'gzip')
+            && !ini_get('zlib.output_compression') && function_exists('gzencode');
+
+        if ($cached['gz'] !== null && $gzipOk) {
+            $headers['Content-Encoding'] = 'gzip';
+            return response()->make($cached['gz'], 200, $headers);
+        }
+        $html = str_replace(self::CSRF_PLACEHOLDER, csrf_token(), $cached['html']);
+        if ($gzipOk) {
+            $html = gzencode($html, 6);
+            $headers['Content-Encoding'] = 'gzip';
+        }
+        return response()->make($html, 200, $headers);
+    }
+
+    /**
+     * Réduit les suites d'espaces (indentation Blade : jusqu'à 60 % du HTML des onglets) à un
+     * seul espace, ce qui ne change pas le rendu. <script>, <style>, <pre> et <textarea> sont
+     * laissés intacts (retours à la ligne significatifs).
+     */
+    private static function collapseWhitespace(string $html): string
+    {
+        $parts = preg_split('#(<(script|style|pre|textarea)\b.*?</\2>)#is', $html, -1, PREG_SPLIT_DELIM_CAPTURE);
+        if ($parts === false) return $html;
+        $out = '';
+        // Avec deux groupes capturants, preg_split renvoie : texte, bloc, nom de balise, texte, …
+        for ($i = 0, $n = count($parts); $i < $n; $i += 3) {
+            $out .= preg_replace('/\s{2,}/', ' ', $parts[$i]) ?? $parts[$i];
+            if (isset($parts[$i + 1])) $out .= $parts[$i + 1];
+        }
+        return $out;
+    }
+
+    /** Calcul + rendu d'un onglet (sans cache) */
+    private function renderSection(string $tab): string
+    {
         $visiteRaw   = $this->redcap->getVisiteData();
         $idRaw       = $this->redcap->getIdentificationData();
         $qbRaw       = $this->redcap->getBaselineQuestionnaireData();
@@ -118,16 +226,14 @@ class DashboardController extends Controller
             case 'baseline':
             case 'rapport':
             case 'distribution':
-                $memberRaw   = $this->redcap->getMemberData();
-                $oldNetRaw   = $this->redcap->getOldNetData();
-                $studyNetRaw = $this->redcap->getStudyNetData();
-                $data['baseline']         = $this->buildBaselineData($visits, $qbRaw, $memberRaw, $oldNetRaw, $studyNetRaw, $idRaw);
-                $data['performanceChart'] = $this->buildPerformanceChartData($visiteRaw, $idRaw, $qbRaw);
+                $shared = $this->sharedBaselineData($visits, $visiteRaw, $idRaw, $qbRaw);
+                $data['baseline']         = $shared['baseline'];
+                $data['performanceChart'] = $shared['performanceChart'];
                 break;
 
             case 'ua':
                 $uaRaw   = $this->redcap->getUserAcceptabilityData('user_acceptability_arm_1');
-                $ua24Raw = $this->redcap->getUserAcceptabilityData('suivi_24_mois_arm_1');
+                $ua24Raw = $this->redcap->getUserAcceptabilityData(RedCapService::UA_24_EVENT);
                 $idMap   = collect($idRaw)->filter(fn($r) => $r['household_id'] !== '')->keyBy('household_id');
                 $data['ua']   = $this->buildUAData($uaRaw, $visits, $idMap);
                 $data['ua24'] = $this->buildUAData($ua24Raw, $visits, $idMap);
@@ -155,16 +261,34 @@ class DashboardController extends Controller
                 break;
         }
 
-        $html = view('dashboard', $data)->render();
+        return view('dashboard', $data)->render();
+    }
 
-        // Compression gzip (sections de plusieurs Mo, très répétitives) si le serveur ne l'a pas déjà fait
-        $headers = ['Content-Type' => 'text/html; charset=UTF-8', 'Vary' => 'Accept-Encoding'];
-        if (str_contains((string) $request->header('Accept-Encoding'), 'gzip')
-            && !ini_get('zlib.output_compression') && function_exists('gzencode')) {
-            $html = gzencode($html, 6);
-            $headers['Content-Encoding'] = 'gzip';
-        }
-        return response()->make($html, 200, $headers);
+    /**
+     * Données Baseline + graphique de performance, communes aux onglets Baseline, Rapport et
+     * Distribution (chargés en parallèle) : calculées une seule fois par version des données.
+     */
+    private function sharedBaselineData(Collection $visits, array $visiteRaw, array $idRaw, array $qbRaw): array
+    {
+        $store   = Cache::store('file');
+        $key     = 'dashboard.baseline_data';
+        $version = RedCapService::dataVersion();
+        $fresh   = fn($c) => is_array($c) && ($c['v'] ?? null) === $version;
+
+        $c = $store->get($key);
+        if ($fresh($c)) return $c['data'];
+
+        return $store->lock("$key.lock", 300)->block(300, function () use ($store, $key, $version, $fresh, $visits, $visiteRaw, $idRaw, $qbRaw) {
+            $c = $store->get($key);
+            if ($fresh($c)) return $c['data'];
+            $data = [
+                'baseline'         => $this->buildBaselineData($visits, $qbRaw,
+                    $this->redcap->getMemberData(), $this->redcap->getOldNetData(), $this->redcap->getStudyNetData(), $idRaw),
+                'performanceChart' => $this->buildPerformanceChartData($visiteRaw, $idRaw, $qbRaw),
+            ];
+            $store->put($key, ['v' => $version, 'data' => $data], now()->addMinutes(self::SECTION_TTL_MIN));
+            return $data;
+        });
     }
 
     public function exportRapportPdf(Request $request): \Illuminate\Http\Response
@@ -294,6 +418,67 @@ class DashboardController extends Controller
     }
 
     /**
+     * GET /baseline/no-old-nets/csv
+     * Ménages consentis SANS anciennes moustiquaires à la baseline : Q29 (moustiquaire) = Non
+     * dans le Questionnaire Base (Form 1b) de l'événement Baseline et Distribution.
+     * CSV prêt à importer dans KoboToolbox (même format que la liste des ménages avec moustiquaires).
+     */
+    public function exportNoOldNetsHouseholdsCsv(): \Symfony\Component\HttpFoundation\StreamedResponse
+    {
+        set_time_limit(300);
+        $this->redcap->warmAll();
+
+        $qbByHh = collect($this->redcap->getBaselineQuestionnaireData())
+            ->filter(fn($r) => $r['household_id'] !== '' && ($r['redcap_repeat_instrument'] ?? '') === '')
+            ->keyBy('household_id');
+
+        $rows = collect($this->redcap->getIdentificationData())
+            ->filter(fn($r) => $r['household_id'] !== '')
+            ->unique('household_id')
+            ->filter(function ($r) use ($qbByHh) {
+                $qb = $qbByHh->get($r['household_id'], []);
+                $consent = ($r['consent_accepted'] ?? '') ?: ($qb['consent_accepted'] ?? '');
+                return $consent === '1' && ($qb['moustiquaire'] ?? '') === '0';
+            })
+            ->map(fn($r) => self::koboHouseholdRow($r))
+            ->sortBy(fn($r) => [$r['village'], $r['grappe'], $r['household_id']])
+            ->values();
+
+        return self::streamKoboCsv($rows, ['village', 'grappe', 'household_id', 'bras', 'cohorte'],
+            'menages_sans_anciennes_moustiquaires_' . now()->format('Y-m-d') . '.csv');
+    }
+
+    /** Colonnes communes des listes Kobo : village, grappe, ID ménage, bras, cohorte */
+    private static function koboHouseholdRow(array $r): array
+    {
+        $parsed     = self::parseHouseholdId($r['household_id']);
+        $villageKey = ($r['village'] ?? '') ?: ($parsed['village'] ?? '');
+        $clusterLbl = self::CLUSTER_LABELS[self::extractCluster($r)] ?? '';
+        return [
+            'village'      => self::VILLAGE_LABELS[$villageKey] ?? $villageKey,
+            'grappe'       => $clusterLbl !== ''
+                ? trim(explode('/', $clusterLbl)[1] ?? $clusterLbl)
+                : ($parsed['grappe'] !== '' ? 'Grappe ' . (int) $parsed['grappe'] : ''),
+            'household_id' => $r['household_id'],
+            'bras'         => self::BRAS_LABELS[self::resolveBrasKey($r)] ?? '',
+            'cohorte'      => self::COHORT_LABELS[$r['study_cohort'] ?? ''] ?? '',
+        ];
+    }
+
+    private static function streamKoboCsv(\Illuminate\Support\Collection $rows, array $columns, string $filename): \Symfony\Component\HttpFoundation\StreamedResponse
+    {
+        return response()->streamDownload(function () use ($rows, $columns) {
+            // Pas de BOM : KoboToolbox/Enketo lirait le BOM dans le nom de la 1re colonne
+            $out = fopen('php://output', 'w');
+            fputcsv($out, $columns);
+            foreach ($rows as $r) {
+                fputcsv($out, array_map(fn($c) => $r[$c], $columns));
+            }
+            fclose($out);
+        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    /**
      * GET /baseline/old-nets/csv
      * Liste des ménages possédant des moustiquaires avant la distribution de l'étude,
      * au format CSV prêt à importer dans KoboToolbox (média pulldata / select_from_file).
@@ -372,6 +557,8 @@ class DashboardController extends Controller
     public function clearCache(): RedirectResponse
     {
         $this->redcap->clearCache();
+        // Kobo « Accumulation MII » : soumissions et fichiers joints (menages.csv…) relus au prochain affichage
+        app(\App\Services\AccumulationMiiService::class)->clearCache();
         return redirect()->back()->with('success', 'Cache vidé avec succès.');
     }
 

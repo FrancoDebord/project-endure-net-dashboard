@@ -225,16 +225,21 @@
             @endif
         </section>
 
-        {{-- Export Kobo : ménages possédant des moustiquaires avant la distribution --}}
+        {{-- Export Kobo : ménages SANS anciennes moustiquaires (Q29 = Non, Form 1b baseline) --}}
         <section class="card p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div>
-                <p class="section-title mb-1">Ménages possédant des moustiquaires avant la distribution</p>
+                <p class="section-title mb-1">Ménages sans anciennes moustiquaires avant la distribution</p>
                 <p class="text-xs text-gray-500">
-                    Ménages consentis ayant déclaré d'anciennes moustiquaires : village, grappe, ID ménage, bras, cohorte,
-                    nombre d'anciennes moustiquaires. Fichier CSV prêt à importer dans KoboToolbox.
+                    Ménages consentis ayant répondu <b>Non</b> à la Q29 « Le ménage possède-t-il des moustiquaires pour dormir dessous ? »
+                    du Questionnaire Base (Form 1b) de la baseline : village, grappe, ID ménage, bras, cohorte.
+                    Fichier CSV prêt à importer dans KoboToolbox.
+                </p>
+                <p class="text-xs text-gray-400 mt-1">
+                    Liste inverse (ménages possédant d'anciennes moustiquaires, avec leur nombre) :
+                    <a href="{{ route('baseline.oldnets.csv') }}" class="underline hover:text-gray-600">télécharger le CSV</a>
                 </p>
             </div>
-            <a href="{{ route('baseline.oldnets.csv') }}"
+            <a href="{{ route('baseline.nooldnets.csv') }}"
                class="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-white whitespace-nowrap shrink-0"
                style="background:var(--red)">
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -681,42 +686,8 @@
         const cohBadge = c => '<span class="text-xs px-2 py-0.5 rounded-full font-medium ' + (c === 'Cohorte A' ? 'badge-amb' : 'badge-slt') + '">' + esc(c) + '</span>';
         const val = id => (document.getElementById(id) || {}).value || '';
 
-        // Tableau paginé générique : { tableId, data, match(row,q,f), row(r,i), countId, unit, filters:{} }
-        function makeTable(cfg) {
-            const table = document.getElementById(cfg.tableId);
-            if (!table) return null;
-            const tbody = table.querySelector('tbody');
-            const st = { page: 1, size: 50, rows: cfg.data };
-            const ctrl = document.createElement('div');
-            ctrl.className = 'flex items-center justify-between mt-2 px-1 text-xs text-gray-500 flex-wrap gap-2';
-            ctrl.innerHTML =
-                '<label class="flex items-center gap-1.5"><span class="text-gray-400">Lignes&nbsp;:</span>' +
-                '<select class="border border-gray-200 rounded px-1.5 py-0.5 text-xs">' +
-                '<option>25</option><option selected>50</option><option>100</option><option>250</option></select></label>' +
-                '<span class="flex items-center gap-1.5"><span class="pginfo tabular-nums text-gray-400"></span>' +
-                '<button class="pgprev px-2 py-0.5 border border-gray-200 rounded hover:bg-gray-50">‹</button>' +
-                '<button class="pgnext px-2 py-0.5 border border-gray-200 rounded hover:bg-gray-50">›</button></span>';
-            (table.closest('.overflow-x-auto') || table).insertAdjacentElement('afterend', ctrl);
-            const render = () => {
-                const total = st.rows.length, max = Math.max(1, Math.ceil(total / st.size));
-                st.page = Math.min(st.page, max);
-                const start = (st.page - 1) * st.size;
-                const slice = st.rows.slice(start, start + st.size);
-                tbody.innerHTML = slice.length
-                    ? slice.map((r, i) => cfg.row(r, start + i)).join('')
-                    : '<tr><td colspan="13" class="py-10 text-center text-gray-400 italic">Aucune donnée</td></tr>';
-                ctrl.querySelector('.pginfo').textContent = total ? (start + 1) + '–' + Math.min(start + st.size, total) + ' / ' + total : '0 / 0';
-                ctrl.querySelector('.pgprev').disabled = st.page <= 1;
-                ctrl.querySelector('.pgnext').disabled = st.page >= max;
-                const c = document.getElementById(cfg.countId);
-                if (c) c.textContent = total + ' ' + cfg.unit;
-            };
-            ctrl.querySelector('select').onchange = e => { st.size = +e.target.value; st.page = 1; render(); };
-            ctrl.querySelector('.pgprev').onclick = () => { st.page--; render(); };
-            ctrl.querySelector('.pgnext').onclick = () => { st.page++; render(); };
-            render();
-            return { filter: pred => { st.rows = cfg.data.filter(pred); st.page = 1; render(); } };
-        }
+        // Tableau paginé (seules les lignes de la page courante sont créées) — défini dans le shell
+        const makeTable = cfg => window.makePagedTable({ ...cfg, table: cfg.tableId });
 
         const parse = id => { try { return JSON.parse(document.getElementById(id).textContent); } catch (e) { return []; } };
 

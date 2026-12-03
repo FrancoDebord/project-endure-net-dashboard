@@ -52,7 +52,7 @@ class SuiviCohorteController extends Controller
                 'statusLabels' => CohortAFollowUpService::STATUS_LABELS,
                 'short'        => ['non_visite' => 'Non visité', 'en_cours' => 'En cours', 'non_realise' => 'Non réalisé', 'realise' => 'Réalisé'],
                 'doneStatuses' => ['realise', 'non_realise'],
-                'forms'        => 'Formulaires : Visite Ménage · Questionnaire Base · Membres · Avant Suivi · Form 7 (une instance par moustiquaire) · Form 8 · Form 9 (si autres moustiquaires)',
+                'forms'        => 'Formulaires : Visite Ménage · Questionnaire Base · Membres · Avant Suivi · Form 7 (une instance par moustiquaire) · Form 9 (une instance par moustiquaire déclarée en Q29/Q30 du Questionnaire Base)',
                 'netsHeader'   => 'Moustiquaires de l\'étude (n° : code)',
                 'replacementColumn' => false,
                 'footnote'     => 'Statuts : <b>Non visité</b> = aucune donnée à cet événement · <b>En cours</b> = données saisies mais « suivi réalisé » non renseigné · '
@@ -71,7 +71,7 @@ class SuiviCohorteController extends Controller
             // Recharger les données de suivi depuis REDCap (les données baseline restent en cache)
             Cache::store('file')->forget($cfg['computedKey']);
             foreach ($cfg['events'] as $event) {
-                Cache::forget("redcap.{$cfg['cachePrefix']}.$event");
+                \App\Services\RedCapService::forgetFollowUp("redcap.{$cfg['cachePrefix']}.$event");
             }
             return redirect()->route($cfg['route'], $request->except(['refresh', 'page']));
         }

@@ -116,13 +116,20 @@ class RedCapService
         }, self::CONCURRENCY);
 
         $out = array_fill_keys(array_keys($tasks), []);
-        foreach ($jobs as $jobKey => [$key]) {
+        foreach ($jobs as $jobKey => [$key, $params]) {
             if ($out[$key] === null) continue;
             $r = $responses[$jobKey] ?? null;
             $json = ($r && !($r instanceof \Throwable) && $r->successful()) ? $r->json() : null;
             if (!is_array($json) || isset($json['error'])) {
                 $out[$key] = null;
                 continue;
+            }
+            // REDCap ignore un filtre « events » invalide (ou un formulaire non rattaché à
+            // l'événement) et renvoie alors tous les événements : on ne garde que ceux demandés.
+            if (array_is_list($json) && !empty($params['events'])) {
+                $wanted = array_flip(explode(',', $params['events']));
+                $json = array_values(array_filter($json,
+                    fn($r) => !isset($r['redcap_event_name']) || isset($wanted[$r['redcap_event_name']])));
             }
             // Les exports « record » renvoient une liste ; les autres (projet, DAG) un objet
             $out[$key] = array_is_list($json) ? array_merge($out[$key], $json) : $json;
@@ -144,6 +151,32 @@ class RedCapService
         return Cache::remember('redcap.instruments', now()->addHour(), fn() =>
             $this->requestBatched(['content' => 'instrument'])
         );
+    }
+
+    /** Dictionnaire des données (libellés, choix, logique de branchement) */
+    public function getMetadata(): array
+    {
+        return Cache::remember('redcap.metadata', now()->addHours(6), fn() =>
+            $this->requestBatched(['content' => 'metadata'])
+        );
+    }
+
+    /**
+     * Code d'une modalité d'un champ radio/liste, retrouvé par son libellé (expression régulière).
+     * Permet de suivre une option ajoutée au formulaire sans figer son numéro. null si absente.
+     */
+    public function choiceCodeByLabel(string $field, string $labelPattern): ?string
+    {
+        try {
+            $f = collect($this->getMetadata())->firstWhere('field_name', $field);
+        } catch (\Throwable) {
+            return null;
+        }
+        foreach (explode('|', (string) ($f['select_choices_or_calculations'] ?? '')) as $choice) {
+            [$code, $label] = array_map('trim', explode(',', $choice, 2)) + [1 => ''];
+            if ($code !== '' && preg_match($labelPattern, html_entity_decode(strip_tags($label)))) return $code;
+        }
+        return null;
     }
 
     public function getEvents(): array
@@ -373,28 +406,37 @@ class RedCapService
 
     // ── Follow-up (6, 12, 18, 24, 36 mois) ──────────────────────────────────
 
-    /** Suivis Cohorte A : clé interne => événement REDCap */
+    /**
+     * Suivis Cohorte A : clé interne => événement REDCap (noms uniques exacts du projet,
+     * cf. API content=event). Un nom inexistant fait ignorer le filtre par REDCap,
+     * qui renvoie alors les lignes de tous les événements.
+     */
     public const COHORT_A_EVENTS = [
-        'suivi6'  => 'suivi_6_mois_arm_1',
-        'suivi12' => 'suivi_12_mois_arm_1',
-        'suivi24' => 'suivi_24_mois_arm_1',
-        'suivi36' => 'suivi_36_mois_arm_1',
+        'suivi6'  => 'suivi_6_mois_cohor_arm_1',
+        'suivi12' => 'suivi_12_mois_coho_arm_1',
+        'suivi24' => 'suivi_24_mois_coho_arm_1',
+        'suivi36' => 'suivi_36_mois__coh_arm_1',
     ];
 
     /** Suivis Cohorte B (Form 10 uniquement) */
     public const COHORT_B_EVENTS = [
-        'suivi6'  => 'suivi_6_mois_arm_1',
-        'suivi12' => 'suivi_12_mois_arm_1',
+        'suivi6'  => 'suivi_6_mois_cohor_arm_1b',
+        'suivi12' => 'suivi_12_mois_coho_arm_1b',
         'suivi18' => 'suivi_18_mois_coho_arm_1',
-        'suivi24' => 'suivi_24_mois_arm_1',
-        'suivi36' => 'suivi_36_mois_arm_1',
+        'suivi24' => 'suivi_24_mois_coho_arm_1b',
+        'suivi36' => 'suivi_36_mois_coho_arm_1',
     ];
+
+    /** Événement du questionnaire User Acceptability à 24 mois (Cohorte A) */
+    public const UA_24_EVENT = 'suivi_24_mois_coho_arm_1';
 
     /**
      * Formulaires remplis à chaque suivi Cohorte A (6, 12, 24, 36 mois) :
      * Visite Ménage, Questionnaire Base (champs clés), Membres du ménage,
-     * Formulaire Avant Suivi, Form 7, Form 8, Form 9.
-     * Le Form 10 est réservé à la Cohorte B.
+     * Formulaire Avant Suivi, Form 7, Form 9 (piloté par Q29/Q30 du Questionnaire Base).
+     * Le Form 8 n'est plus rempli.
+     * Au suivi 24 mois, le Form 6 (User Acceptability) est aussi rattaché à l'événement (chargé à part).
+     * Les Form 10a / Form 10 sont réservés à la Cohorte B.
      */
     private static function cohortAParams(string $event): array
     {
@@ -406,7 +448,6 @@ class RedCapService
                 'section_1_membres_du_mnage',
                 'formulaire_avant_suivi',
                 'form_7_suivi_des_moustiquaires_de_ltude',
-                'form_8_vrification_autres_moustiquaires',
                 'form_9_autres_moustiquaires_du_mnage',
             ]),
             // Questionnaire Base : seuls les champs utiles au suivi (167 champs sinon)
@@ -423,8 +464,8 @@ class RedCapService
         return [
             'content' => 'record', 'type' => 'flat',
             'events'  => $event,
-            // Form 10 complet (une instance par moustiquaire prélevée et remplacée)
-            'forms'   => 'form_10_suivi_cohorte_b',
+            // Form 10a (Avant retrait : suivi possible ?) + Form 10 (une instance par moustiquaire)
+            'forms'   => 'form_10a_avant_suivi_cohorte_b,form_10_suivi_cohorte_b',
             'fields'  => 'household_id',
         ];
     }
@@ -454,16 +495,56 @@ class RedCapService
 
     public function getCohortAFollowUpData(string $event): array
     {
-        return Cache::remember("redcap.fu_a.$event", now()->addMinutes(30), fn() =>
-            $this->requestBatched(self::cohortAParams($event))
-        );
+        return self::unpackRows(self::fuCache()->remember("redcap.fu_a.$event", now()->addMinutes(30), fn() =>
+            self::packRows($this->requestBatched(self::cohortAParams($event)))
+        ));
     }
 
     public function getCohortBFollowUpData(string $event): array
     {
-        return Cache::remember("redcap.fu_b.$event", now()->addMinutes(30), fn() =>
-            $this->requestBatched(self::cohortBParams($event))
-        );
+        return self::unpackRows(self::fuCache()->remember("redcap.fu_b.$event", now()->addMinutes(30), fn() =>
+            self::packRows($this->requestBatched(self::cohortBParams($event)))
+        ));
+    }
+
+    // ── Cache des exports de suivi (redcap.fu_a.* / redcap.fu_b.*) ──────────
+    // Ces exports dépassent la limite de la colonne `cache.value` (MEDIUMTEXT, 16 Mo) :
+    // ils sont stockés dans le cache fichier, compactés (champs vides retirés, ~85 %
+    // du volume) puis restitués à l'identique à la lecture.
+
+    public static function fuCache(): \Illuminate\Contracts\Cache\Repository
+    {
+        return Cache::store('file');
+    }
+
+    private static function isFollowUpKey(string $key): bool
+    {
+        return str_starts_with($key, 'redcap.fu_a.') || str_starts_with($key, 'redcap.fu_b.');
+    }
+
+    /** Vide le cache d'un export de suivi (ex. « redcap.fu_b.suivi_6_mois_coho_arm_1 ») */
+    public static function forgetFollowUp(string $key): void
+    {
+        self::fuCache()->forget($key);
+        Cache::forget($key); // ancienne entrée éventuelle dans le cache base de données
+    }
+
+    private static function packRows(array $rows): array
+    {
+        $cols = [];
+        foreach ($rows as $r) $cols += array_fill_keys(array_keys($r), true);
+        return [
+            '__packed' => 1,
+            'cols'     => array_keys($cols),
+            'rows'     => array_map(fn($r) => array_filter($r, fn($v) => $v !== '' && $v !== null), $rows),
+        ];
+    }
+
+    private static function unpackRows(mixed $data): array
+    {
+        if (!is_array($data) || !isset($data['__packed'])) return (array) $data;
+        $template = array_fill_keys($data['cols'], '');
+        return array_map(fn($r) => array_merge($template, $r), $data['rows']);
     }
 
     // ── Parallel warm-up ────────────────────────────────────────────────────
@@ -577,8 +658,8 @@ class RedCapService
                 $t30,
             ],
             'ua_24' => [
-                'redcap.ua.suivi_24_mois_arm_1',
-                ['content'=>'record','type'=>'flat','events'=>'suivi_24_mois_arm_1','forms'=>'form_6_user_acceptability','fields'=>$uaFields],
+                'redcap.ua.' . self::UA_24_EVENT,
+                ['content'=>'record','type'=>'flat','events'=>self::UA_24_EVENT,'forms'=>'form_6_user_acceptability','fields'=>$uaFields],
                 $t30,
             ],
         ];
@@ -601,15 +682,21 @@ class RedCapService
 
         // Seulement ce qui n'est pas en cache — sauf $force (rafraîchissement planifié) :
         // tout est rechargé, et l'ancienne valeur n'est remplacée qu'en cas de succès.
-        $cold = $force ? $tasks : array_filter($tasks, fn($t) => !Cache::has($t[0]));
+        $store = fn(string $k) => self::isFollowUpKey($k) ? self::fuCache() : Cache::store();
+        $cold = $force ? $tasks : array_filter($tasks, fn($t) => !$store($t[0])->has($t[0]));
         if (empty($cold)) return;
 
         $results = $this->fetchMany(array_map(fn($t) => $t[1], $cold));
+        $updated = false;
         foreach ($cold as $key => [$cacheKey, , $ttl]) {
             if (($results[$key] ?? null) !== null) {
-                Cache::put($cacheKey, $results[$key], $ttl);
+                self::isFollowUpKey($cacheKey)
+                    ? self::fuCache()->put($cacheKey, self::packRows($results[$key]), $ttl)
+                    : Cache::put($cacheKey, $results[$key], $ttl);
+                $updated = true;
             }
         }
+        if ($updated) self::bumpDataVersion();
     }
 
     // ── Cache ────────────────────────────────────────────────────────────────
@@ -620,7 +707,7 @@ class RedCapService
             'project_info', 'instruments', 'events',
             'visite', 'identification', 'questionnaire_base',
             'members', 'old_nets', 'study_nets', 'form4a',
-            'adverse_events', 'contacts', 'dags', 'record_ids',
+            'adverse_events', 'contacts', 'dags', 'record_ids', 'metadata',
         ];
         foreach ($keys as $key) {
             Cache::forget("redcap.$key");
@@ -628,14 +715,32 @@ class RedCapService
         Cache::store('file')->forget(CohortAFollowUpService::COMPUTED_CACHE_KEY);
         Cache::store('file')->forget(CohortBFollowUpService::COMPUTED_CACHE_KEY);
 
-        foreach (['user_acceptability_arm_1', 'suivi_24_mois_arm_1'] as $e) {
+        foreach (['user_acceptability_arm_1', self::UA_24_EVENT] as $e) {
             Cache::forget("redcap.ua.$e");
         }
 
-        foreach (self::COHORT_B_EVENTS as $e) {
-            Cache::forget("redcap.fu_a.$e");
-            Cache::forget("redcap.fu_b.$e");
-            Cache::forget("redcap.followup.$e"); // ancienne clé
+        foreach (self::COHORT_A_EVENTS as $e) {
+            self::forgetFollowUp("redcap.fu_a.$e");
         }
+        foreach (self::COHORT_B_EVENTS as $e) {
+            self::forgetFollowUp("redcap.fu_b.$e");
+        }
+
+        self::bumpDataVersion();
+    }
+
+    // ── Version des données (invalidation des onglets rendus du tableau de bord) ──
+
+    public const DATA_VERSION_KEY = 'redcap.data_version';
+
+    /** À appeler dès que des données REDCap en cache sont remplacées ou vidées */
+    public static function bumpDataVersion(): void
+    {
+        Cache::store('file')->forever(self::DATA_VERSION_KEY, (string) microtime(true));
+    }
+
+    public static function dataVersion(): string
+    {
+        return (string) Cache::store('file')->get(self::DATA_VERSION_KEY, '0');
     }
 }

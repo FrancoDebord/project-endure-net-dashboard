@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Http;
  */
 class AccumulationMiiService
 {
-    public const COMPUTED_KEY = 'kobo.accum.computed.v2';
+    public const COMPUTED_KEY = 'kobo.accum.computed.v7';
     private const CACHE_KEYS  = ['kobo.accum.asset', 'kobo.accum.subs', 'kobo.accum.csv.menages.csv', 'kobo.accum.csv.agents_terrain.csv'];
 
     public const STATUS_LABELS = [
@@ -111,18 +111,21 @@ class AccumulationMiiService
     /** Fichier CSV joint au formulaire (menages.csv, agents_terrain.csv) */
     private function mediaCsv(string $filename): array
     {
-        return Cache::remember("kobo.accum.csv.$filename", now()->addHours(6), function () use ($filename) {
+        return Cache::remember("kobo.accum.csv.$filename", now()->addHour(), function () use ($filename) {
             $files = $this->get("assets/{$this->uid}/files/", ['format' => 'json']);
             $file  = collect($files['results'] ?? [])->first(fn($f) => ($f['metadata']['filename'] ?? '') === $filename);
             if (!$file) return [];
             $res = $this->http()->withOptions(['allow_redirects' => true])->get($file['content']);
             $res->throw();
             $lines = preg_split('/\r\n|\n|\r/', trim(preg_replace('/^\xEF\xBB\xBF/', '', $res->body())));
-            $hdr   = str_getcsv(array_shift($lines));
+            // Séparateur détecté sur l'en-tête : le fichier peut être enregistré avec « , » ou « ; » (Excel FR)
+            $first = $lines[0] ?? '';
+            $sep   = substr_count($first, ';') > substr_count($first, ',') ? ';' : ',';
+            $hdr   = array_map('trim', str_getcsv(array_shift($lines), $sep));
             $rows  = [];
             foreach ($lines as $l) {
                 if (trim($l) === '') continue;
-                $vals = str_getcsv($l);
+                $vals = array_map('trim', str_getcsv($l, $sep));
                 $rows[] = array_combine($hdr, array_pad(array_slice($vals, 0, count($hdr)), count($hdr), ''));
             }
             return $rows;
@@ -135,14 +138,14 @@ class AccumulationMiiService
         Cache::store('file')->forget(self::COMPUTED_KEY);
     }
 
-    /** Contenu d'une photo jointe : [binaire, type MIME] ou null */
-    public function photo(int $submissionId, string $field): ?array
+    /** Contenu d'une photo jointe : [binaire, type MIME] ou null. $size : small (miniature) | medium | large */
+    public function photo(int $submissionId, string $field, string $size = 'large'): ?array
     {
         $sub = collect($this->submissions())->first(fn($s) => (int) ($s['_id'] ?? 0) === $submissionId);
         if (!$sub) return null;
         $att = self::attachmentFor($sub, $field);
         if (!$att) return null;
-        $url = $att['download_large_url'] ?? $att['download_url'] ?? null;
+        $url = $att["download_{$size}_url"] ?? $att['download_large_url'] ?? $att['download_url'] ?? null;
         if (!$url) return null;
         $res = $this->http()->withOptions(['allow_redirects' => true])->get($url);
         if (!$res->ok()) return null;
@@ -313,6 +316,7 @@ class AccumulationMiiService
             'status'  => $s['_status'],
             'hh'      => (string) ($s['household_id'] ?? ''),
             'village' => $villageLbl[($targets->get($s['household_id'] ?? '') ?? [])['village'] ?? ''] ?? '—',
+            'bras'    => self::brasLabel(($targets->get($s['household_id'] ?? '') ?? [])['bras'] ?? ''),
         ])->values()->all();
 
         return [
@@ -388,6 +392,16 @@ class AccumulationMiiService
         return $out;
     }
 
+    /** Questions facultatives dont les réponses vides (« RAS », « non », « rien ») sont ignorées partout (+ tous les « Précisez Autre ») */
+    public const IGNORE_EMPTY_FIELDS = ['commentaire_agent', 'E5'];
+
+    /** Réponse « RAS » (ou équivalent) à une question facultative ou à un « Autre » : ni affichée, ni analysée, ni exportée, ni query */
+    public static function ignoredAnswer(string $field, string $text): bool
+    {
+        return (in_array($field, self::IGNORE_EMPTY_FIELDS, true) || str_ends_with($field, '_autre'))
+            && !AccumulationThemes::informative($text);
+    }
+
     /** Réponses ouvertes (questions texte des sections + « Autre, précisez » + commentaire agent) */
     private function openAnswers(Collection $interviews, array $q): array
     {
@@ -395,12 +409,16 @@ class AccumulationMiiService
             && (isset(self::SECTIONS[$d['section']]) || $d['name'] === 'commentaire_agent'))->all();
         $out = [];
         foreach ($fields as $name => $def) {
-            $answers = $interviews->filter(fn($r) => trim((string) ($r[$name] ?? '')) !== '')
+            $answers = $interviews->filter(fn($r) => trim((string) ($r[$name] ?? '')) !== '' && !self::ignoredAnswer($name, (string) $r[$name]))
                 ->map(fn($r) => [
                     'hh' => $r['household_id'], 'bras' => $r['_bras'], 'cohorte' => $r['_cohorte'],
+                    'village' => $r['_hh']['village'] ?? '', 'grappe' => $r['_hh']['grappe'] ?? '', 'subId' => $r['_id'] ?? null,
                     'date' => $r['_date'], 'binome' => $r['_binomeLabel'], 'text' => trim((string) $r[$name]),
                 ])->values()->all();
-            if ($answers) $out[] = ['name' => $name, 'label' => $def['label'], 'section' => self::SECTIONS[$def['section']] ?? 'Commentaires', 'answers' => $answers];
+            // « A1_autre » → question d'origine A1 (libellé affiché avec la précision)
+            $parent = str_ends_with($name, '_autre') ? ($q[substr($name, 0, -6)]['label'] ?? '') : '';
+            if ($answers) $out[] = ['name' => $name, 'label' => $def['label'], 'parent' => $parent, 'isOther' => $parent !== '' || str_ends_with($name, '_autre'),
+                                    'section' => self::SECTIONS[$def['section']] ?? 'Commentaires', 'answers' => $answers];
         }
         return $out;
     }
@@ -474,7 +492,7 @@ class AccumulationMiiService
                         $add('Q-ACC-05', $s, "Photo « {$f} » déclarée prise mais aucun fichier reçu (envoi incomplet depuis la tablette ?).");
                     }
                 }
-                $bad = collect($openFields)->filter(fn($f) => self::suspiciousText((string) ($s[$f] ?? '')))
+                $bad = collect($openFields)->filter(fn($f) => !self::ignoredAnswer($f, (string) ($s[$f] ?? '')) && self::suspiciousText((string) ($s[$f] ?? '')))
                     ->map(fn($f) => "{$f} = « " . mb_substr(trim((string) $s[$f]), 0, 30) . ' »')->values();
                 if ($bad->isNotEmpty()) {
                     $add('Q-ACC-07', $s, 'Réponse(s) ouverte(s) sans contenu exploitable : ' . $bad->implode(' ; ') . '.');

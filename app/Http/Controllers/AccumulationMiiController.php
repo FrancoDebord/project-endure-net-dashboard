@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\AccumulationMiiService;
+use App\Services\AccumulationThemes;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\View\View;
@@ -60,6 +61,7 @@ class AccumulationMiiController extends Controller
         }
         if ($tab === 'resultats') {
             $view['compare'] = in_array($request->query('compare'), ['bras', 'cohorte'], true) ? $request->query('compare') : 'bras';
+            $view['themes']  = AccumulationThemes::analyse($data['openAnswers']);
         }
         if ($tab === 'queries') {
             $sev  = (string) $request->query('severity', '');
@@ -114,11 +116,111 @@ class AccumulationMiiController extends Controller
         return $pdf->download($name);
     }
 
+    /**
+     * GET /accumulation-mii/verbatims — réponses ouvertes en Excel pour l'analyse manuelle :
+     * une feuille « Tous les verbatims », une feuille par question, la grille de codage automatique.
+     */
+    public function verbatims(): \Symfony\Component\HttpFoundation\StreamedResponse
+    {
+        set_time_limit(300);
+        $data = $this->svc->loadAll();
+        $book = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+        $book->getProperties()->setTitle('Accumulation des MII — verbatims')->setCreator('ENDURE-Net dashboard');
+
+        $headers = ['Question', 'Libellé de la question', 'Section', 'Ménage', 'Village', 'Grappe', 'Bras', 'Cohorte',
+                    'Date de visite', 'Binôme', 'ID soumission Kobo', 'Verbatim', 'Informative', 'Thèmes (codage automatique)', 'Codage manuel', 'Notes'];
+        $labelsOf = fn(string $q) => collect(AccumulationThemes::CODEBOOK[$q] ?? [])->map(fn($t) => $t[0]);
+
+        $rowsFor = function (array $oa) use ($labelsOf) {
+            $labels = $labelsOf($oa['name']);
+            return collect($oa['answers'])->map(fn($a) => [
+                $oa['name'], $oa['label'], $oa['section'], $a['hh'], $a['village'] ?? '', $a['grappe'] ?? '', $a['bras'], $a['cohorte'],
+                $a['date'], $a['binome'], $a['subId'] ?? '', $a['text'],
+                AccumulationThemes::informative($a['text']) ? 'oui' : 'non',
+                collect(AccumulationThemes::themesOf($oa['name'], $a['text']))->map(fn($k) => $labels[$k] ?? $k)->implode(' ; '),
+                '', '',
+            ])->all();
+        };
+        $fill = function (\PhpOffice\PhpSpreadsheet\Worksheet\Worksheet $sh, array $rows) use ($headers) {
+            $sh->fromArray($headers, null, 'A1');
+            if ($rows) $sh->fromArray($rows, null, 'A2', true);
+            $n    = count($rows) + 1;
+            $last = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex(count($headers));
+            $sh->getStyle("A1:{$last}1")->getFont()->setBold(true)->getColor()->setRGB('FFFFFF');
+            $sh->getStyle("A1:{$last}1")->getFill()->setFillType('solid')->getStartColor()->setRGB('1E293B');
+            $sh->freezePane('A2');
+            $sh->setAutoFilter("A1:{$last}{$n}");
+            foreach (['A' => 12, 'B' => 40, 'C' => 28, 'D' => 18, 'E' => 12, 'F' => 18, 'G' => 15, 'H' => 11, 'I' => 12, 'J' => 22, 'K' => 12, 'L' => 70, 'M' => 11, 'N' => 45, 'O' => 30, 'P' => 30] as $col => $w) {
+                $sh->getColumnDimension($col)->setWidth($w);
+            }
+            $sh->getStyle("L2:L{$n}")->getAlignment()->setWrapText(true);
+            $sh->getStyle("N2:N{$n}")->getAlignment()->setWrapText(true);
+        };
+
+        // Feuille 1 : tous les verbatims
+        $fill($book->getActiveSheet()->setTitle('Tous les verbatims'), collect($data['openAnswers'])->flatMap($rowsFor)->all());
+
+        // Une feuille par question
+        foreach ($data['openAnswers'] as $oa) {
+            $fill($book->createSheet()->setTitle(mb_substr(str_replace(['\\', '/', '?', '*', '[', ']', ':'], '-', $oa['name']), 0, 31)), $rowsFor($oa));
+        }
+
+        // Grille de codage
+        $g = $book->createSheet()->setTitle('Grille de codage');
+        $g->fromArray(['Question', 'Groupe', 'Thème', 'Motifs recherchés (texte sans accents, minuscules)'], null, 'A1');
+        $r = 2;
+        foreach (AccumulationThemes::CODEBOOK as $q => $themes) {
+            foreach ($themes as [$label, $regex, $group]) {
+                $g->fromArray([$q, $group, $label, trim($regex, '/')], null, "A{$r}", true);
+                $r++;
+            }
+        }
+        $g->getStyle('A1:D1')->getFont()->setBold(true);
+        foreach (['A' => 18, 'B' => 14, 'C' => 60, 'D' => 110] as $col => $w) $g->getColumnDimension($col)->setWidth($w);
+        $g->setCellValue('A' . ($r + 1), 'Codage déductif par mots-clés, indicatif : une réponse peut relever de plusieurs thèmes ; « RAS », « non », « rien » sont comptées comme non informatives. Utiliser la colonne « Codage manuel » pour l\'analyse de référence.');
+
+        $book->setActiveSheetIndex(0);
+        $name = 'accumulation-mii_verbatims_' . now()->format('Y-m-d') . '.xlsx';
+        return response()->streamDownload(function () use ($book) {
+            (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($book))->save('php://output');
+        }, $name, ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']);
+    }
+
+    /** Réponses d'une question filtrées par texte (verbatim ou ID ménage), bras et cohorte */
+    private static function filterAnswers(array $answers, Request $request): array
+    {
+        $q    = mb_strtolower(trim((string) $request->query('q', '')));
+        $bras = (string) $request->query('bras', '');
+        $coh  = (string) $request->query('coh', '');
+        return array_values(array_filter($answers, fn($a) =>
+            ($q === '' || str_contains(mb_strtolower($a['text'] . ' ' . $a['hh']), $q))
+            && ($bras === '' || $a['bras'] === $bras)
+            && ($coh === '' || $a['cohorte'] === $coh)));
+    }
+
+    /** GET /accumulation-mii/ouvertes/question?name=A6[&q=&bras=&coh=] — contenu d'une question (chargé au dépliage) */
+    public function openQuestion(Request $request): \Illuminate\Http\Response
+    {
+        $oa = collect($this->svc->loadAll()['openAnswers'])->firstWhere('name', (string) $request->query('name'));
+        abort_if($oa === null, 404);
+        $total = count($oa['answers']);
+        $oa['answers'] = self::filterAnswers($oa['answers'], $request);
+        return response()->view('partials.accum-open-body', ['oa' => $oa, 'total' => $total]);
+    }
+
+    /** GET /accumulation-mii/ouvertes/recherche?q=&bras=&coh= — nombre de réponses correspondantes par question */
+    public function openSearch(Request $request): \Illuminate\Http\JsonResponse
+    {
+        return response()->json(collect($this->svc->loadAll()['openAnswers'])
+            ->mapWithKeys(fn($oa) => [$oa['name'] => count(self::filterAnswers($oa['answers'], $request))]));
+    }
+
     /** GET /accumulation-mii/photo/{submission}/{field} — photo jointe (relais authentifié vers Kobo) */
-    public function photo(int $submission, string $field)
+    public function photo(Request $request, int $submission, string $field)
     {
         abort_unless(in_array($field, ['photo_mii', 'photo_lieu'], true), 404);
-        $photo = $this->svc->photo($submission, $field);
+        $size  = in_array($request->query('size'), ['small', 'medium'], true) ? $request->query('size') : 'large';
+        $photo = $this->svc->photo($submission, $field, $size);
         abort_if($photo === null, 404, 'Photo non disponible');
         return response($photo[0], 200, ['Content-Type' => $photo[1], 'Cache-Control' => 'private, max-age=3600']);
     }

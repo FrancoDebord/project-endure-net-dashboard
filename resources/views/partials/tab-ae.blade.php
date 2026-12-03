@@ -565,10 +565,33 @@
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
                         </svg>
                         <span class="section-title mb-0">Détail par ménage — Adverse Events</span>
-                        <span class="text-xs text-gray-400 bg-gray-100 px-2 py-0.5 rounded-full">{{ $aeRows->count() }}</span>
+                        <span id="aeCount" class="text-xs text-gray-400 bg-gray-100 px-2 py-0.5 rounded-full">{{ $aeRows->count() }}</span>
                     </div>
                 </summary>
                 <div class="px-6 pb-6">
+                    <div class="flex flex-wrap items-center gap-2 mb-3">
+                        <input type="search" id="aeSearch" placeholder="Rechercher (ménage, village, date…)"
+                               oninput="aeFilter()"
+                               class="border border-gray-200 rounded-lg px-3 py-1.5 text-sm w-72 focus:outline-none focus:ring-2 focus:ring-red-200">
+                        <select id="aeFilterBras" onchange="aeFilter()" class="border border-gray-200 rounded-lg px-2 py-1.5 text-sm">
+                            <option value="">Tous les bras</option>
+                            @foreach ($aeRows->pluck('bras')->unique()->sort() as $b)<option>{{ $b }}</option>@endforeach
+                        </select>
+                        <select id="aeFilterVillage" onchange="aeFilter()" class="border border-gray-200 rounded-lg px-2 py-1.5 text-sm">
+                            <option value="">Tous les villages</option>
+                            @foreach ($aeRows->pluck('village')->unique()->sort() as $v)<option>{{ $v }}</option>@endforeach
+                        </select>
+                        <select id="aeFilterSymptom" onchange="aeFilter()" class="border border-gray-200 rounded-lg px-2 py-1.5 text-sm">
+                            <option value="">Symptôme : tous</option>
+                            <option value="1">Avec symptôme</option>
+                            <option value="0">Sans symptôme</option>
+                        </select>
+                        <button type="button" onclick="aeExportCsv()"
+                                class="ml-auto inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold border border-gray-200 rounded-lg bg-white hover:border-red-600 hover:text-red-700">
+                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+                            CSV
+                        </button>
+                    </div>
                     <div class="overflow-x-auto">
                         <table class="w-full text-sm" id="fwTable-ae">
                             <thead>
@@ -584,55 +607,15 @@
                                     <th class="py-2.5 px-3 text-center">Punaises</th>
                                 </tr>
                             </thead>
-                            <tbody class="divide-y divide-gray-50">
-                                @forelse ($aeRows as $row)
-                                    <tr class="hov-row transition-colors">
-                                        <td class="py-2.5 px-3 font-mono text-xs text-gray-500">{{ $row['id'] }}</td>
-                                        <td class="py-2.5 px-3">
-                                            @if ($row['bras'] === 'PERMANET DUAL')
-                                                <span class="text-xs badge-red px-2 py-0.5 rounded-full font-semibold">PERMANET DUAL</span>
-                                            @elseif ($row['bras'] === 'INTERCEPTOR G2')
-                                                <span class="text-xs badge-gray px-2 py-0.5 rounded-full font-semibold">INTERCEPTOR G2</span>
-                                            @else
-                                                <span class="text-gray-400 text-xs">{{ $row['bras'] }}</span>
-                                            @endif
-                                        </td>
-                                        <td class="py-2.5 px-3">
-                                            <span class="text-xs px-2 py-0.5 rounded-full font-medium
-                                                {{ $row['cohort'] === 'Cohorte A' ? 'badge-amb' : 'badge-slt' }}">
-                                                {{ $row['cohort'] }}
-                                            </span>
-                                        </td>
-                                        <td class="py-2.5 px-3 text-xs text-gray-600">{{ $row['village'] }}</td>
-                                        <td class="py-2.5 px-3 text-xs text-gray-500">{{ $row['cluster'] }}</td>
-                                        <td class="py-2.5 px-3 text-xs text-gray-500">{{ $row['date'] }}</td>
-                                        <td class="py-2.5 px-3 text-center">
-                                            @if ($row['any_symptom'])
-                                                <span class="text-xs badge-amb px-2 py-0.5 rounded-full font-semibold">Oui</span>
-                                            @else
-                                                <span class="text-xs badge-ok px-2 py-0.5 rounded-full font-semibold">Non</span>
-                                            @endif
-                                        </td>
-                                        <td class="py-2.5 px-3 text-center">
-                                            <span class="text-xs {{ $row['continue_use'] ? 'badge-ok' : 'badge-no' }} px-2 py-0.5 rounded-full font-semibold">
-                                                {{ $row['continue_use'] ? 'Oui' : 'Non' }}
-                                            </span>
-                                        </td>
-                                        <td class="py-2.5 px-3 text-center">
-                                            @if ($row['bedbugs'])
-                                                <span class="text-xs badge-no px-2 py-0.5 rounded-full font-semibold">Oui</span>
-                                            @else
-                                                <span class="text-xs badge-ok px-2 py-0.5 rounded-full font-semibold">Non</span>
-                                            @endif
-                                        </td>
-                                    </tr>
-                                @empty
-                                    <tr><td colspan="9" class="py-8 text-center text-gray-400 italic">Aucune donnée</td></tr>
-                                @endforelse
-                            </tbody>
+                            <tbody class="divide-y divide-gray-50"></tbody>
                         </table>
                     </div>
                 </div>
+                {{-- Lignes en JSON compact, rendues page par page : [id, bras, cohorte, village, grappe, date, symptôme, continue, punaises] --}}
+                <script type="application/json" id="aeRowsData">{!! json_encode($aeRows->map(fn($r) => [
+                    $r['id'], $r['bras'], $r['cohort'], $r['village'], $r['cluster'], $r['date'],
+                    $r['any_symptom'] ? 1 : 0, $r['continue_use'] ? 1 : 0, $r['bedbugs'] ? 1 : 0,
+                ])->sortBy(0)->values(), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) !!}</script>
             </details>
         </section>
 
@@ -693,23 +676,45 @@
             });
         })();
         @endif
-        // ── DataTable AE ──
-        if ($.fn && $.fn.DataTable && !$.fn.DataTable.isDataTable('#fwTable-ae')) {
-            $('#fwTable-ae').DataTable({
-                layout: { topStart: 'buttons', topEnd: 'search', bottomStart: 'info', bottomEnd: 'paging' },
-                buttons: [
-                    { extend: 'csv',   text: '<svg class="w-3.5 h-3.5 inline mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>CSV',   className: 'dt-export-btn', title: 'AE-AdverseEvents', exportOptions: { columns: ':visible' } },
-                    { extend: 'excel', text: '<svg class="w-3.5 h-3.5 inline mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>Excel', className: 'dt-export-btn', title: 'AE-AdverseEvents', exportOptions: { columns: ':visible' } },
-                    { extend: 'pdf',   text: '<svg class="w-3.5 h-3.5 inline mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>PDF',   className: 'dt-export-btn', title: 'AE — Adverse Events ENDURE-Net', orientation: 'landscape', exportOptions: { columns: ':visible' } },
-                ],
-                pageLength: 25,
-                lengthMenu: [[10, 25, 50, 100, -1], [10, 25, 50, 100, 'Tout']],
-                language: {
-                    url: 'https://cdn.datatables.net/plug-ins/2.0.8/i18n/fr-FR.json',
-                },
-                order: [[0, 'asc']],
+        // ── Tableau AE paginé ──
+        (function(){
+            const esc = window.escHtml;
+            const rows = window.readJsonData('aeRowsData');
+            rows.forEach(r => r._s = [r[0], r[1], r[2], r[3], r[4], r[5]].join(' ').toLowerCase());
+            // Oui/Non avec la couleur d'origine : symptôme et punaises « Oui » = alerte, continue « Non » = alerte
+            const badge = (on, onCls, offCls) => '<span class="text-xs ' + (on ? onCls : offCls) + ' px-2 py-0.5 rounded-full font-semibold">' + (on ? 'Oui' : 'Non') + '</span>';
+            const brasBadge = b => b === 'PERMANET DUAL'
+                ? '<span class="text-xs badge-red px-2 py-0.5 rounded-full font-semibold">PERMANET DUAL</span>'
+                : b === 'INTERCEPTOR G2'
+                    ? '<span class="text-xs badge-gray px-2 py-0.5 rounded-full font-semibold">INTERCEPTOR G2</span>'
+                    : '<span class="text-gray-400 text-xs">' + esc(b) + '</span>';
+            const table = window.makePagedTable({
+                table: 'fwTable-ae', data: rows, colspan: 9, size: 25, countId: 'aeCount', unit: '',
+                row: r => '<tr class="hov-row transition-colors">' +
+                    '<td class="py-2.5 px-3 font-mono text-xs text-gray-500">' + esc(r[0]) + '</td>' +
+                    '<td class="py-2.5 px-3">' + brasBadge(r[1]) + '</td>' +
+                    '<td class="py-2.5 px-3"><span class="text-xs px-2 py-0.5 rounded-full font-medium ' + (r[2] === 'Cohorte A' ? 'badge-amb' : 'badge-slt') + '">' + esc(r[2]) + '</span></td>' +
+                    '<td class="py-2.5 px-3 text-xs text-gray-600">' + esc(r[3]) + '</td>' +
+                    '<td class="py-2.5 px-3 text-xs text-gray-500">' + esc(r[4]) + '</td>' +
+                    '<td class="py-2.5 px-3 text-xs text-gray-500">' + esc(r[5]) + '</td>' +
+                    '<td class="py-2.5 px-3 text-center">' + badge(r[6], 'badge-amb', 'badge-ok') + '</td>' +
+                    '<td class="py-2.5 px-3 text-center">' + badge(r[7], 'badge-ok', 'badge-no') + '</td>' +
+                    '<td class="py-2.5 px-3 text-center">' + badge(r[8], 'badge-no', 'badge-ok') + '</td></tr>',
             });
-        }
+            const val = id => (document.getElementById(id) || {}).value || '';
+            window.aeFilter = function () {
+                const q = val('aeSearch').toLowerCase(), bras = val('aeFilterBras'), village = val('aeFilterVillage'), sym = val('aeFilterSymptom');
+                table && table.filter(r => (!q || r._s.includes(q)) && (!bras || r[1] === bras) && (!village || r[3] === village)
+                    && (!sym || String(r[6]) === sym));
+            };
+            window.aeExportCsv = function () {
+                if (!table) return;
+                const yn = v => v ? 'Oui' : 'Non';
+                window.downloadCsv('AE-AdverseEvents.csv',
+                    ['ID Ménage', 'Bras', 'Cohorte', 'Village', 'Grappe', 'Date', 'Symptôme', 'Continue ITN', 'Punaises'],
+                    table.rows().map(r => [r[0], r[1], r[2], r[3], r[4], r[5], yn(r[6]), yn(r[7]), yn(r[8])]));
+            };
+        })();
     })();
     </script>
 

@@ -612,6 +612,7 @@ class AcceptabiliteController extends Controller
                 \Illuminate\Support\Facades\Cache::put($cacheKey, $r->json(), $t30);
             }
         }
+        \App\Services\RedCapService::bumpDataVersion();
     }
 
     private function inferArm(array $row): string

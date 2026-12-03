@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{ $projectInfo['project_title'] ?? 'ENDURE-Net Dashboard' }}</title>
+    <title>{{ $pages[$tab]['label'] }} · {{ $projectInfo['project_title'] ?? 'ENDURE-Net Dashboard' }}</title>
 
     {{-- PWA --}}
     <link rel="manifest" href="/manifest.json">
@@ -118,6 +118,28 @@
             animation: shimmer 1.5s infinite linear;
             border-radius: .5rem;
         }
+        /* ── Menu latéral ── */
+        .side {
+            width: 15rem; flex-shrink: 0; background: #fff; border-right: 1px solid #E2E8F0;
+            position: sticky; top: 57px; height: calc(100vh - 57px); overflow-y: auto;
+        }
+        .side-group { font-size: .66rem; font-weight: 800; letter-spacing: .09em; text-transform: uppercase;
+                      color: #94A3B8; padding: 1.1rem 1.25rem .4rem; }
+        .side-link {
+            display: flex; align-items: center; gap: .6rem; margin: 1px .6rem; padding: .5rem .7rem;
+            border-radius: .55rem; font-size: .84rem; font-weight: 600; color: #475569;
+            transition: background .12s, color .12s;
+        }
+        .side-link:hover  { background: #F8FAFC; color: var(--red); }
+        .side-link.active { background: var(--red-lite); color: var(--red); box-shadow: inset 3px 0 0 var(--red); }
+        .side-link .ico   { width: 1.25rem; text-align: center; flex-shrink: 0; }
+        @media (max-width: 1023px) {
+            .side { position: fixed; left: 0; z-index: 45; transform: translateX(-100%); transition: transform .2s;
+                    box-shadow: 4px 0 24px rgba(0,0,0,.12); }
+            body.side-open .side { transform: none; }
+            body.side-open .side-backdrop { display: block; }
+        }
+        .side-backdrop { display: none; position: fixed; inset: 57px 0 0 0; background: rgba(15,23,42,.35); z-index: 44; }
     </style>
 </head>
 <body class="min-h-screen">
@@ -125,10 +147,14 @@
 {{-- ══════════════════ HEADER ══════════════════ --}}
 <header style="background:linear-gradient(135deg,#8B0D21 0%,#C41230 60%,#D91B35 100%)"
         class="text-white shadow-lg sticky top-0 z-50">
-    <div class="max-w-screen-2xl mx-auto px-6 py-3 flex items-center justify-between gap-4">
-        <div class="flex items-center gap-4">
+    <div class="px-4 lg:px-6 py-3 flex items-center justify-between gap-4" style="min-height:57px">
+        <div class="flex items-center gap-3">
+            <button type="button" class="lg:hidden p-1.5 rounded-lg hover:bg-white/15" aria-label="Menu"
+                    onclick="document.body.classList.toggle('side-open')">
+                <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
+            </button>
             <div class="bg-white rounded-lg p-1.5 flex-shrink-0">
-                <img src="/icons/icon.svg" alt="AIRID" class="w-8 h-8">
+                <img src="/icons/icon.svg" alt="AIRID" class="w-7 h-7">
             </div>
             <div>
                 <h1 class="text-base font-extrabold leading-tight tracking-wide">
@@ -141,66 +167,6 @@
         </div>
         <div class="flex items-center gap-3">
             <span class="hidden md:block text-red-200 text-xs">Actualisé le {{ now()->format('d/m/Y à H:i') }}</span>
-            <a href="{{ route('queries') }}"
-               class="flex items-center gap-1.5 text-xs bg-white/15 hover:bg-white/25 px-3 py-1.5 rounded-lg border border-white/30 transition font-medium">
-                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                          d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/>
-                </svg>
-                Queries
-            </a>
-            <a href="{{ route('gps.export') }}"
-               class="flex items-center gap-1.5 text-xs bg-white/15 hover:bg-white/25 px-3 py-1.5 rounded-lg border border-white/30 transition font-medium">
-                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                          d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/>
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/>
-                </svg>
-                GPS
-            </a>
-            <a href="{{ route('acceptabilite.index') }}"
-               class="flex items-center gap-1.5 text-xs bg-white/15 hover:bg-white/25 px-3 py-1.5 rounded-lg border border-white/30 transition font-medium">
-                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                          d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
-                </svg>
-                Acceptabilité
-            </a>
-            <a href="{{ route('ae.selection.index') }}"
-               class="flex items-center gap-1.5 text-xs bg-white/15 hover:bg-white/25 px-3 py-1.5 rounded-lg border border-white/30 transition font-medium">
-                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                          d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/>
-                </svg>
-                Sélection AE
-            </a>
-            <a href="{{ route('cb.selection.index') }}"
-               class="flex items-center gap-1.5 text-xs bg-white/15 hover:bg-white/25 px-3 py-1.5 rounded-lg border border-white/30 transition font-medium"
-               title="Tirage aléatoire des ménages Cohorte B pour le prélèvement des moustiquaires">
-                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                          d="M4 6h16M4 12h16M4 18h7"/>
-                </svg>
-                Sélection Cohorte B
-            </a>
-            <a href="{{ route('accumulation.index') }}"
-               class="flex items-center gap-1.5 text-xs bg-white/15 hover:bg-white/25 px-3 py-1.5 rounded-lg border border-white/30 transition font-medium"
-               title="Formulaire Kobo « Accumulation, stockage et utilisation des MII » (suivi 6 mois)">
-                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                          d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/>
-                </svg>
-                Accumulation MII
-            </a>
-            <a href="{{ route('dashboard.flow') }}"
-               class="flex items-center gap-1.5 text-xs bg-white/15 hover:bg-white/25 px-3 py-1.5 rounded-lg border border-white/30 transition font-medium"
-               title="Télécharger le diagramme de flux de l'étude (SVG)">
-                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                          d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
-                </svg>
-                Flow
-            </a>
             <form method="POST" action="{{ route('cache.clear') }}">
                 @csrf
                 <button type="submit"
@@ -220,78 +186,54 @@
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                               d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/>
                     </svg>
-                    Déconnexion
+                    <span class="hidden sm:inline">Déconnexion</span>
                 </button>
             </form>
         </div>
     </div>
 </header>
 
-{{-- ══════════════════ TAB NAV ══════════════════ --}}
-<nav class="bg-white sticky top-[57px] z-40" style="border-bottom:1px solid #E2E8F0;box-shadow:0 2px 8px rgba(0,0,0,.06)">
-    <div class="max-w-screen-2xl mx-auto px-6 flex gap-0 overflow-x-auto">
-        @foreach ($events as $key => $ev)
-            <button class="tab-btn {{ $loop->first ? 'active' : '' }} loading"
-                    data-section="{{ in_array($ev['key'], ['suivi_a','suivi']) ? 'followup' : $ev['key'] }}"
-                    onclick="showTab('{{ $ev['key'] }}', this)">
-                {{ $ev['icon'] }} {{ $ev['label'] }}
-            </button>
-        @endforeach
-        <button class="tab-btn loading" data-section="rapport" onclick="showTab('rapport', this)">
-            &#128202; Rapport
-        </button>
-        <button class="tab-btn loading" data-section="distribution" onclick="showTab('distribution', this)">
-            &#129498; Distribution
-        </button>
-    </div>
-</nav>
+<div class="flex">
 
-{{-- ══════════════════ TAB PANELS (skeleton) ══════════════════ --}}
-<div class="max-w-screen-2xl mx-auto px-6 py-8">
+{{-- ══════════════════ MENU LATÉRAL ══════════════════ --}}
+<aside class="side" aria-label="Navigation">
+    <div class="side-group">Tableau de bord</div>
+    @foreach ($pages as $key => $p)
+        <a href="{{ \App\Http\Controllers\DashboardController::pageUrl($key) }}"
+           class="side-link {{ $key === $tab ? 'active' : '' }}" @if ($key === $tab) aria-current="page" @endif>
+            <span class="ico">{{ $p['icon'] }}</span>{{ $p['label'] }}
+        </a>
+    @endforeach
 
-    {{-- Baseline skeleton --}}
-    <div id="tab-baseline" class="tab-panel active space-y-8">
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
-            <div class="card p-6 space-y-3">
-                <div class="skeleton h-4 w-2/3"></div>
-                <div class="skeleton h-10 w-1/3"></div>
-                <div class="skeleton h-3 w-1/2"></div>
-            </div>
-            <div class="card p-6 space-y-3">
-                <div class="skeleton h-4 w-2/3"></div>
-                <div class="skeleton h-10 w-1/3"></div>
-                <div class="skeleton h-3 w-1/2"></div>
-            </div>
-        </div>
-        <div class="card p-6 space-y-4">
-            <div class="skeleton h-4 w-1/4"></div>
-            <div class="skeleton h-48 w-full"></div>
-        </div>
-        <div class="card p-6 space-y-4">
-            <div class="skeleton h-4 w-1/4"></div>
-            <div class="skeleton h-64 w-full"></div>
-        </div>
-    </div>
+    <div class="side-group">Outils</div>
+    @foreach ([
+        ['queries',             '📝', 'Queries'],
+        ['acceptabilite.index', '👍', 'Acceptabilité'],
+        ['ae.selection.index',  '👥', 'Sélection AE'],
+        ['cb.selection.index',  '🎲', 'Sélection Cohorte B'],
+        ['accumulation.index',  '📦', 'Accumulation MII'],
+        ['gps.export',          '📍', 'Export GPS'],
+        ['dashboard.flow',      '🔀', 'Diagramme de flux'],
+        ['docs',                '📖', 'Documentation'],
+    ] as [$route, $icon, $label])
+        <a href="{{ route($route) }}" class="side-link"><span class="ico">{{ $icon }}</span>{{ $label }}</a>
+    @endforeach
+    <div class="h-6"></div>
+</aside>
+<div class="side-backdrop" onclick="document.body.classList.remove('side-open')"></div>
 
-    {{-- User Acceptability skeleton --}}
-    <div id="tab-ua" class="tab-panel space-y-6">
-        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
-            @for ($i = 0; $i < 6; $i++)
-            <div class="card p-4 space-y-2">
-                <div class="skeleton h-3 w-2/3"></div>
-                <div class="skeleton h-8 w-1/2"></div>
-            </div>
-            @endfor
-        </div>
-        <div class="card p-6 space-y-3">
-            <div class="skeleton h-4 w-1/4"></div>
-            <div class="skeleton h-48 w-full"></div>
-        </div>
-    </div>
+{{-- ══════════════════ CONTENU : seule la section de la page ══════════════════ --}}
+<main class="flex-1 min-w-0">
+<div class="max-w-screen-2xl mx-auto px-4 lg:px-6 py-6 lg:py-8">
 
-    {{-- Adverse Events skeleton --}}
-    <div id="tab-ae" class="tab-panel space-y-6">
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-5">
+    @if (session('success'))
+        <div class="bg-green-50 border border-green-300 text-green-700 px-4 py-3 rounded-xl text-sm font-medium mb-6">
+            ✓ {{ session('success') }}
+        </div>
+    @endif
+
+    <div id="tab-{{ $tab }}" class="tab-panel active space-y-6">
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-5">
             @for ($i = 0; $i < 4; $i++)
             <div class="card p-5 space-y-2">
                 <div class="skeleton h-3 w-3/4"></div>
@@ -299,125 +241,138 @@
             </div>
             @endfor
         </div>
-        <div class="card p-6 space-y-3">
-            <div class="skeleton h-4 w-1/4"></div>
-            <div class="skeleton h-56 w-full"></div>
-        </div>
-    </div>
-
-    {{-- Suivi Cohorte A skeleton --}}
-    <div id="tab-suivi_a" class="tab-panel">
         <div class="card p-6 space-y-4">
-            <div class="skeleton h-4 w-1/3"></div>
-            <div class="skeleton h-32 w-full"></div>
+            <div class="skeleton h-4 w-1/4"></div>
             <div class="skeleton h-48 w-full"></div>
         </div>
-    </div>
-
-    {{-- Suivi Cohorte B skeleton --}}
-    <div id="tab-suivi" class="tab-panel">
-        <div class="card p-6 space-y-4">
-            <div class="skeleton h-4 w-1/3"></div>
-            <div class="skeleton h-32 w-full"></div>
-            <div class="skeleton h-48 w-full"></div>
-        </div>
-    </div>
-
-    {{-- Rapport skeleton --}}
-    <div id="tab-rapport" class="tab-panel space-y-6">
         <div class="card p-6 space-y-4">
             <div class="skeleton h-4 w-1/4"></div>
-            <div class="skeleton h-6 w-1/2"></div>
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-5">
-                <div class="skeleton h-10 w-full"></div>
-                <div class="skeleton h-10 w-full"></div>
-                <div class="skeleton h-24 w-full"></div>
-            </div>
-            <div class="skeleton h-12 w-48"></div>
-        </div>
-    </div>
-
-    {{-- Distribution skeleton --}}
-    <div id="tab-distribution" class="tab-panel space-y-6">
-        <div class="card p-6 space-y-4">
-            <div class="skeleton h-4 w-1/4"></div>
-            <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                <div class="skeleton h-10 w-full"></div>
-                <div class="skeleton h-10 w-full"></div>
-                <div class="skeleton h-10 w-full"></div>
-                <div class="skeleton h-10 w-full"></div>
-            </div>
             <div class="skeleton h-64 w-full"></div>
         </div>
     </div>
 
-</div>{{-- /max-w --}}
+</div>
 
 <footer class="text-center text-xs text-gray-400 py-6 mt-2">
     AIRID · ENDURE-Net · REDCap #{{ config('redcap.project_id') }} · Dassa-Zoumè, Bénin
 </footer>
-
-{{-- Loading indicator --}}
-<div id="load-status" class="fixed bottom-4 right-4 bg-white shadow-lg rounded-xl px-4 py-3 text-sm text-gray-600 border border-gray-200 z-50 flex items-center gap-2">
-    <svg class="animate-spin w-4 h-4 text-red-600" fill="none" viewBox="0 0 24 24">
-        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/>
-        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/>
-    </svg>
-    Chargement <span id="load-counter">0/6</span> onglets…
+</main>
 </div>
 
 <script>
 const RED  = '#C41230';
 const GRAY = '#374151';
 
-// Re-execute <script> tags inside injected HTML
-function injectHTML(el, html) {
-    el.innerHTML = html;
-    el.querySelectorAll('script').forEach(old => {
+// ── Utilitaires partagés par les onglets (tableaux rendus côté navigateur) ──────────────
+window.escHtml = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+/** Lit un bloc <script type="application/json" id="…"> (données compactes d'un tableau) */
+window.readJsonData = id => { try { return JSON.parse(document.getElementById(id).textContent); } catch (e) { return []; } };
+
+/**
+ * Tableau paginé : seules les lignes de la page courante existent dans le DOM.
+ * cfg = { table: élément|id, data: [...], row: (r, i) => '<tr>…</tr>', colspan, size, sizes,
+ *         countId, unit, compact }
+ * Renvoie { filter(pred), rows() } — rows() = lignes filtrées (pour l'export CSV).
+ */
+window.makePagedTable = function (cfg) {
+    const table = typeof cfg.table === 'string' ? document.getElementById(cfg.table) : cfg.table;
+    if (!table) return null;
+    const tbody = table.querySelector('tbody');
+    const sizes = cfg.sizes || [25, 50, 100, 250];
+    const st = { page: 1, size: cfg.size || 50, rows: cfg.data };
+    const ctrl = document.createElement('div');
+    ctrl.className = 'flex items-center justify-between mt-2 px-1 text-xs text-gray-500 flex-wrap gap-2'
+        + (cfg.compact ? ' pb-2 px-3' : '');
+    ctrl.innerHTML =
+        '<label class="flex items-center gap-1.5"><span class="text-gray-400">Lignes&nbsp;:</span>' +
+        '<select class="border border-gray-200 rounded px-1.5 py-0.5 text-xs">' +
+        sizes.map(s => '<option' + (s === st.size ? ' selected' : '') + '>' + s + '</option>').join('') +
+        '</select></label>' +
+        '<span class="flex items-center gap-1.5"><span class="pginfo tabular-nums text-gray-400"></span>' +
+        '<button type="button" class="pgfirst px-2 py-0.5 border border-gray-200 rounded hover:bg-gray-50" title="Première page">«</button>' +
+        '<button type="button" class="pgprev px-2 py-0.5 border border-gray-200 rounded hover:bg-gray-50">‹</button>' +
+        '<span class="pgnum tabular-nums text-gray-500"></span>' +
+        '<button type="button" class="pgnext px-2 py-0.5 border border-gray-200 rounded hover:bg-gray-50">›</button>' +
+        '<button type="button" class="pglast px-2 py-0.5 border border-gray-200 rounded hover:bg-gray-50" title="Dernière page">»</button></span>';
+    (table.closest('.overflow-x-auto') || table).insertAdjacentElement('afterend', ctrl);
+    const $ = s => ctrl.querySelector(s);
+    const maxPage = () => Math.max(1, Math.ceil(st.rows.length / st.size));
+    const render = () => {
+        const total = st.rows.length, max = maxPage();
+        st.page = Math.min(Math.max(1, st.page), max);
+        const start = (st.page - 1) * st.size;
+        const slice = st.rows.slice(start, start + st.size);
+        tbody.innerHTML = slice.length
+            ? slice.map((r, i) => cfg.row(r, start + i)).join('')
+            : '<tr><td colspan="' + (cfg.colspan || 13) + '" class="py-10 text-center text-gray-400 italic">Aucune donnée</td></tr>';
+        $('.pginfo').textContent = total ? (start + 1) + '–' + Math.min(start + st.size, total) + ' / ' + total : '0 / 0';
+        $('.pgnum').textContent = st.page + ' / ' + max;
+        $('.pgprev').disabled = $('.pgfirst').disabled = st.page <= 1;
+        $('.pgnext').disabled = $('.pglast').disabled = st.page >= max;
+        // Pas de contrôles si tout tient sur une page
+        ctrl.style.display = total <= sizes[0] ? 'none' : '';
+        const c = cfg.countId && document.getElementById(cfg.countId);
+        if (c) c.textContent = total + ' ' + (cfg.unit || '');
+    };
+    $('select').onchange = e => { st.size = +e.target.value; st.page = 1; render(); };
+    $('.pgfirst').onclick = () => { st.page = 1; render(); };
+    $('.pgprev').onclick  = () => { st.page--; render(); };
+    $('.pgnext').onclick  = () => { st.page++; render(); };
+    $('.pglast').onclick  = () => { st.page = maxPage(); render(); };
+    render();
+    return {
+        filter: pred => { st.rows = cfg.data.filter(pred); st.page = 1; render(); },
+        rows: () => st.rows,
+    };
+};
+
+/** Export CSV (séparateur « ; » et BOM UTF-8 : ouverture directe dans Excel) */
+window.downloadCsv = function (filename, header, rows) {
+    const cell = v => { const s = String(v ?? ''); return /[";\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+    const csv = [header, ...rows].map(r => r.map(cell).join(';')).join('\r\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+
+// Déplace les nœuds d'un onglet reçu (déjà analysés par DOMParser) sans repasser par innerHTML,
+// puis recrée les <script> (ceux issus de DOMParser ne s'exécutent pas).
+function injectNodes(dest, src) {
+    dest.replaceChildren(...src.childNodes);
+    dest.querySelectorAll('script').forEach(old => {
         const s = document.createElement('script');
         [...old.attributes].forEach(a => s.setAttribute(a.name, a.value));
         s.textContent = old.textContent;
-        old.parentNode?.replaceChild(s, old);
+        old.replaceWith(s);
     });
 }
 
-function showTab(name, btn) {
-    document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
-    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-    document.getElementById('tab-' + name)?.classList.add('active');
-    btn?.classList.add('active');
-    window._lastTab = name;
-}
+// ── Chargement de la seule section de cette page ──
+const TAB = @json($tab);
 
-const SECTIONS = ['baseline', 'ua', 'ae', 'followup', 'rapport', 'distribution'];
-let loaded = 0;
-const total = SECTIONS.length;
+// Anciens liens « /#ua », « /#distribution »… → page dédiée
+@php $pageUrls = collect($pages)->keys()->mapWithKeys(fn($k) => [$k => \App\Http\Controllers\DashboardController::pageUrl($k)]); @endphp
+(function () {
+    const urls = @json($pageUrls);
+    const h = location.hash.slice(1);
+    if (h && urls[h] && h !== TAB) location.replace(urls[h]);
+})();
 
-SECTIONS.forEach(tab => {
-    fetch(`/dashboard/section/${tab}`, {
-        headers: { 'X-Requested-With': 'XMLHttpRequest' }
-    })
-    .then(r => r.text())
+fetch(`/dashboard/section/${TAB}`, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+    .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
     .then(html => {
-        const ids = tab === 'followup' ? ['suivi_a', 'suivi'] : [tab];
-        const parser = new DOMParser();
-        const doc    = parser.parseFromString(html, 'text/html');
-        ids.forEach(id => {
-            const src  = doc.getElementById('tab-' + id);
-            const dest = document.getElementById('tab-' + id);
-            if (src && dest) injectHTML(dest, src.innerHTML);
-        });
-        loaded++;
-        const counter = document.getElementById('load-counter');
-        if (counter) counter.textContent = loaded + '/' + total;
-        if (loaded === total) {
-            document.getElementById('load-status')?.remove();
-        }
-        document.querySelectorAll('.tab-btn[data-section="' + tab + '"]')
-            .forEach(btn => btn.classList.remove('loading'));
+        const src  = new DOMParser().parseFromString(html, 'text/html').getElementById('tab-' + TAB);
+        const dest = document.getElementById('tab-' + TAB);
+        if (src && dest) injectNodes(dest, src);
     })
-    .catch(() => { loaded++; });
-});
+    .catch(err => {
+        document.getElementById('tab-' + TAB).innerHTML =
+            '<div class="card p-6 text-sm text-red-700">Impossible de charger cette page (' + escHtml(err.message)
+            + '). <a href="" class="underline">Recharger</a></div>';
+    });
 
 // PWA
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(()=>{});

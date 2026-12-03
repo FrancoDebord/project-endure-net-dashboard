@@ -25,11 +25,15 @@ class QueriesController extends Controller
         'baseline_et_distri_arm_1'  => 'Baseline & Distribution',
         'user_acceptability_arm_1'  => 'User Acceptability',
         'adverse_events_arm_1'      => 'Adverse Events',
-        'suivi_6_mois_arm_1'        => 'Suivi 6 mois',
-        'suivi_12_mois_arm_1'       => 'Suivi 12 mois',
-        'suivi_18_mois_coho_arm_1'  => 'Suivi 18 mois',
-        'suivi_24_mois_arm_1'       => 'Suivi 24 mois',
-        'suivi_36_mois_arm_1'       => 'Suivi 36 mois',
+        'suivi_6_mois_cohor_arm_1'  => 'Suivi 6 mois (Cohorte A)',
+        'suivi_12_mois_coho_arm_1'  => 'Suivi 12 mois (Cohorte A)',
+        'suivi_24_mois_coho_arm_1'  => 'Suivi 24 mois (Cohorte A)',
+        'suivi_36_mois__coh_arm_1'  => 'Suivi 36 mois (Cohorte A)',
+        'suivi_6_mois_cohor_arm_1b' => 'Suivi 6 mois (Cohorte B)',
+        'suivi_12_mois_coho_arm_1b' => 'Suivi 12 mois (Cohorte B)',
+        'suivi_18_mois_coho_arm_1'  => 'Suivi 18 mois (Cohorte B)',
+        'suivi_24_mois_coho_arm_1b' => 'Suivi 24 mois (Cohorte B)',
+        'suivi_36_mois_coho_arm_1'  => 'Suivi 36 mois (Cohorte B)',
     ];
 
     // Grappe globale (cluster_id 1-13) → numéro relatif au sein du village (2 chiffres)
@@ -83,6 +87,7 @@ class QueriesController extends Controller
         'form_8_vrification_autres_moustiquaires'                => 'Vérification autres moustiquaires (Form 8)',
         'form_9_autres_moustiquaires_du_mnage'                   => 'Autres moustiquaires du ménage (Form 9)',
         'form_10_suivi_cohorte_b'                                => 'Suivi Cohorte B (Form 10)',
+        'form_10a_avant_suivi_cohorte_b'                         => 'Avant retrait Cohorte B (Form 10a)',
     ];
 
     private const AE_FIELDS = [
@@ -113,11 +118,12 @@ class QueriesController extends Controller
         $filterForms    = $queries->pluck('form_label')->filter()->unique()->sort()->values();
         $filterTablets  = $queries->pluck('tablet')->filter()->unique()->sort()->values();
         $filterInitials = $queries->pluck('initials')->filter()->unique()->sort()->values();
+        $filterDags     = $queries->pluck('dag')->filter()->unique()->sort(SORT_NATURAL)->values();
         $filterCodes    = $queries->groupBy('code')
             ->map(fn($group) => ['title' => $group->first()['title'], 'count' => $group->count()])
             ->sortKeys();
 
-        return view('queries', compact('queries', 'summary', 'filterForms', 'filterTablets', 'filterInitials', 'filterCodes'));
+        return view('queries', compact('queries', 'summary', 'filterForms', 'filterTablets', 'filterInitials', 'filterDags', 'filterCodes'));
     }
 
     public function exportPdf(Request $request): \Illuminate\Http\Response
@@ -142,6 +148,7 @@ class QueriesController extends Controller
                 'form'          => array_values(array_filter((array) $request->input('form', []))),
                 'tablet'        => array_values(array_filter((array) $request->input('tablet', []))),
                 'initials'      => array_values(array_filter((array) $request->input('initials', []))),
+                'dag'           => array_values(array_filter((array) $request->input('dag', []))),
                 'hh'            => trim($request->input('hh', '')),
                 'excluded_codes'=> $excludedCodes,
             ];
@@ -156,6 +163,7 @@ class QueriesController extends Controller
                 if (!empty($rawFilters['form'])           && !in_array($q['form_label'], $rawFilters['form']))           return false;
                 if (!empty($rawFilters['tablet'])         && !in_array($q['tablet'],     $rawFilters['tablet']))         return false;
                 if (!empty($rawFilters['initials'])       && !in_array($q['initials'],   $rawFilters['initials']))       return false;
+                if (!empty($rawFilters['dag'])            && !in_array($q['dag'] ?? '',  $rawFilters['dag']))            return false;
                 if (!empty($rawFilters['excluded_codes']) &&  in_array($q['code'],       $rawFilters['excluded_codes'])) return false;
                 if ($rawFilters['hh'] !== '' &&
                     !str_contains(strtolower($q['household_id']), strtolower($rawFilters['hh']))
@@ -169,9 +177,17 @@ class QueriesController extends Controller
             $queries = $queries->filter(fn($q) => !in_array($q['code'], $excludedCodes))->values();
         }
 
-        // Collect active filters for PDF header display (only used for display, not for filtering)
+        // Collect active filters for PDF header display (only used for display, not for filtering).
+        // Also read on the explicit-selection path, so the header (and filename) reflect the filters in use.
         $rawFilters = $rawFilters ?? [
-            'search' => '', 'severity' => [], 'form' => [], 'tablet' => [], 'initials' => [], 'hh' => '', 'excluded_codes' => [],
+            'search'   => trim($request->input('search', '')),
+            'severity' => array_values(array_filter((array) $request->input('severity', []))),
+            'form'     => array_values(array_filter((array) $request->input('form', []))),
+            'tablet'   => array_values(array_filter((array) $request->input('tablet', []))),
+            'initials' => array_values(array_filter((array) $request->input('initials', []))),
+            'dag'      => array_values(array_filter((array) $request->input('dag', []))),
+            'hh'       => trim($request->input('hh', '')),
+            'excluded_codes' => [],
         ];
         $rawFilters['excluded_codes'] = $excludedCodes;
 
@@ -193,6 +209,7 @@ class QueriesController extends Controller
             'form'          => 'Formulaire',
             'tablet'        => 'Tablette',
             'initials'      => 'Initiales',
+            'dag'           => 'DAG',
             'hh'            => 'ID Ménage',
             'excluded_codes'=> 'Codes exclus',
         ];
@@ -206,6 +223,7 @@ class QueriesController extends Controller
             'form'          => !empty($rawFilters['form'])          ? implode(', ', $rawFilters['form'])          : '',
             'tablet'        => !empty($rawFilters['tablet'])        ? implode(', ', $rawFilters['tablet'])        : '',
             'initials'      => !empty($rawFilters['initials'])      ? implode(', ', $rawFilters['initials'])      : '',
+            'dag'           => !empty($rawFilters['dag'])           ? implode(', ', $rawFilters['dag'])           : '',
             'hh'            => $rawFilters['hh'],
             'excluded_codes'=> !empty($rawFilters['excluded_codes']) ? implode(', ', $rawFilters['excluded_codes']) : '',
         ]);
@@ -214,11 +232,20 @@ class QueriesController extends Controller
             'queries', 'summary', 'activeFilters', 'filterLabels', 'severityLabels'
         ))->setPaper('a4', 'portrait');
 
-        // Filename: start with tablet(s) if filtered
-        $tabletPart = !empty($rawFilters['tablet'])
-            ? 'tablette-' . implode('-', array_map(fn($t) => preg_replace('/[^a-zA-Z0-9]/', '', $t), $rawFilters['tablet'])) . '-'
-            : '';
-        $filename = $tabletPart . 'queries-endure-net-' . now()->format('Y-m-d') . '.pdf';
+        // Nom du fichier : DAG et tablette(s) des queries exportées (filtres, recherche ou sélection manuelle),
+        // ex. queries-DAG-Team3-Gbonou1-tablette-05-endure-net-2026-12-02.pdf (omis au-delà de 3 valeurs)
+        $slug  = fn($v) => trim(preg_replace('/[^A-Za-z0-9-]+/', '-', (string) $v), '-');
+        $part  = function (array $filtered, string $key) use ($queries, $slug) {
+            $vals = collect($filtered)->isNotEmpty() ? collect($filtered) : $queries->pluck($key)->filter()->unique();
+            $vals = $vals->map($slug)->filter()->unique()->sort(SORT_NATURAL)->values();
+            return $vals->isNotEmpty() && $vals->count() <= 3 ? $vals->implode('_') : '';
+        };
+        $dagPart    = $part($rawFilters['dag'], 'dag');
+        $tabletPart = strtoupper($part($rawFilters['tablet'], 'tablet'));
+        $filename = 'queries-'
+            . ($dagPart !== '' ? $dagPart . '-' : '')
+            . ($tabletPart !== '' ? 'tablette-' . $tabletPart . '-' : '')
+            . 'endure-net-' . now()->format('Y-m-d') . '.pdf';
 
         return $pdf->download($filename);
     }
@@ -289,8 +316,17 @@ class QueriesController extends Controller
         }
         $queries = $queries->merge($this->checkCohortBFollowUp($followUpB, $visits, $baseNets));
 
+        // DAG de chaque query, d'après le ménage (export Identification, baseline)
+        $dagLabels = collect($this->redcap->getDags())->pluck('data_access_group_name', 'unique_group_name');
+        $dagByHh   = collect($idRaw)
+            ->filter(fn($r) => ($r['household_id'] ?? '') !== '' && ($r['redcap_data_access_group'] ?? '') !== '')
+            ->mapWithKeys(fn($r) => [$r['household_id'] => $dagLabels[$r['redcap_data_access_group']] ?? $r['redcap_data_access_group']]);
+
         return $queries->sortBy('code')->values()
-            ->map(fn($q, $i) => array_merge($q, ['_idx' => $i]));
+            ->map(fn($q, $i) => array_merge($q, [
+                '_idx' => $i,
+                'dag'  => $dagByHh->get($q['household_id'] ?? '', ''),
+            ]));
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────

@@ -36,7 +36,7 @@
         <p class="sub">
             Cible : {{ $s['target'] }} moustiquaires · prélevées : {{ $s['withdrawn'] }} · reste à prélever : {{ $s['plannedNets'] }}
             · {{ $onlyPending ? 'ménages restant à visiter' : 'tous les ménages sélectionnés' }} · visiter dans l'ordre indiqué et prélever toutes les moustiquaires de l'étude de chaque ménage (« réserve » : uniquement si un ménage précédent n'a pas pu fournir sa part)
-            · graine(s) : {{ collect($s['draws'])->whereNull('resetAt')->map(fn($d) => ($d['batch'] === 1 ? 'initial ' : 'compl. ' . ($d['batch'] - 1) . ' ') . $d['seed'])->implode(', ') ?: '—' }}
+            · graine(s) : {{ collect($s['draws'])->whereNull('resetAt')->map(fn($d) => mb_strtolower(\App\Services\CohortBNetSelectionService::batchLabel($d['batch'], $d['replaces'], (bool) $d['criteria'], true)) . ' ' . $d['seed'])->implode(', ') ?: '—' }}
             · imprimé le {{ now()->format('d/m/Y H:i') }}
         </p>
         <table>
@@ -50,7 +50,7 @@
             @forelse ($rows as $r)
                 <tr>
                     <td class="c"><b>{{ $r['rank'] }}</b>@if ($r['reserve'])<br><i>réserve</i>@endif</td>
-                    <td class="mono"><b>{{ $r['id'] }}</b></td>
+                    <td class="mono"><b>{{ $r['id'] }}</b>@if ($r['replaces'])<br><i>remplace {{ $r['replaces'] }}</i>@endif</td>
                     <td>{{ $r['village'] ?? '' }}<br>{{ $r['cluster'] ?? '' }}</td>
                     <td>{{ $r['dagLabel'] ?? '' }}</td>
                     <td>{{ $r['chef'] ?? '' }}<br>{{ $r['chefPhone'] ?? '' }}</td>

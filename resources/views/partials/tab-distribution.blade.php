@@ -105,30 +105,7 @@
                                 <th class="text-right px-3 py-2 text-white text-xs font-bold uppercase tracking-wide" style="background:#1A1A1A;width:10%">Total</th>
                             </tr>
                         </thead>
-                        <tbody>
-                            @foreach ($tabletGroup['households'] as $hi => $hh)
-                            <tr class="dist-hh-row border-b border-gray-100 {{ $hi % 2 === 1 ? 'bg-gray-50' : '' }}"
-                                data-date="{{ $hh['date_visit'] }}"
-                                data-nets="{{ $hh['total'] }}">
-                                <td class="px-3 py-2 font-mono">{{ $hh['household_id'] }}</td>
-                                <td class="px-3 py-2 text-right font-semibold text-gray-700">{{ $hh['members'] ?: '—' }}</td>
-                                <td class="px-3 py-2 text-gray-600">
-                                    {{ $hh['date_visit'] ? \Carbon\Carbon::parse($hh['date_visit'])->format('d/m/Y') : '—' }}
-                                </td>
-                                <td class="px-3 py-2 text-gray-700">{{ $hh['nets']->implode(' · ') }}</td>
-                                <td class="px-3 py-2 text-right font-bold text-gray-800">
-                                    {{ $hh['total'] }}
-                                    @if ($hh['net_status'] === 'low')
-                                        <span class="text-xs font-semibold text-orange-600 ml-1 whitespace-nowrap"
-                                              title="Attendu {{ $hh['net_min'] }}–{{ $hh['net_max'] }} pour {{ $hh['members'] }} pers.">sous-doté</span>
-                                    @elseif ($hh['net_status'] === 'high')
-                                        <span class="text-xs font-semibold text-blue-600 ml-1 whitespace-nowrap"
-                                              title="Attendu {{ $hh['net_min'] }}–{{ $hh['net_max'] }} pour {{ $hh['members'] }} pers.">sur-doté</span>
-                                    @endif
-                                </td>
-                            </tr>
-                            @endforeach
-                        </tbody>
+                        <tbody class="dist-tbody" data-dist-idx="{{ $loop->index }}"></tbody>
                         <tfoot>
                             @if (($tabletGroup['pd_nets'] ?? 0) > 0)
                             <tr style="background:#FEF2F2">
@@ -159,6 +136,19 @@
                 </div>
             </details>
             @endforeach
+
+            {{-- Ménages par tablette en JSON compact : [code, taille, date ISO, date affichée, codes, total, statut, min, max] --}}
+            <script type="application/json" id="distData">{!! json_encode($netsByTablet->values()->map(fn($t) => collect($t['households'])->values()->map(fn($hh) => [
+                $hh['household_id'],
+                $hh['members'] ?: '',
+                (string) $hh['date_visit'],
+                $hh['date_visit'] ? \Carbon\Carbon::parse($hh['date_visit'])->format('d/m/Y') : '',
+                collect($hh['nets'])->implode(' · '),
+                (int) $hh['total'],
+                $hh['net_status'] ?? '',
+                $hh['net_min'] ?? '',
+                $hh['net_max'] ?? '',
+            ])), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) !!}</script>
 
             @endif
         </div>
@@ -249,5 +239,65 @@
                 </div>
             </form>
         </div>
+
+    <script>
+    (function () {
+        const esc = window.escHtml;
+        const groups = window.readJsonData('distData');
+        const STATUS = {
+            low:  ['text-orange-600', 'sous-doté'],
+            high: ['text-blue-600',   'sur-doté'],
+        };
+        const row = (r, i) => {
+            const st = STATUS[r[6]];
+            return '<tr class="border-b border-gray-100' + (i % 2 ? ' bg-gray-50' : '') + '">' +
+                '<td class="px-3 py-2 font-mono">' + esc(r[0]) + '</td>' +
+                '<td class="px-3 py-2 text-right font-semibold text-gray-700">' + (r[1] ? esc(r[1]) : '—') + '</td>' +
+                '<td class="px-3 py-2 text-gray-600">' + (r[3] ? esc(r[3]) : '—') + '</td>' +
+                '<td class="px-3 py-2 text-gray-700">' + esc(r[4]) + '</td>' +
+                '<td class="px-3 py-2 text-right font-bold text-gray-800">' + r[5] +
+                    (st ? ' <span class="text-xs font-semibold ' + st[0] + ' ml-1 whitespace-nowrap" title="Attendu ' +
+                        esc(r[7]) + '–' + esc(r[8]) + ' pour ' + esc(r[1]) + ' pers.">' + st[1] + '</span>' : '') +
+                '</td></tr>';
+        };
+
+        // Un tableau paginé par tablette
+        const tables = [];
+        document.querySelectorAll('#tab-distribution .dist-tbody').forEach(tbody => {
+            const idx = +tbody.dataset.distIdx;
+            tables[idx] = window.makePagedTable({
+                table: tbody.closest('table'), data: groups[idx] || [], row, colspan: 5, size: 25,
+                sizes: [25, 50, 100, 500], compact: true,
+            });
+        });
+
+        // Filtre par période : lignes, totaux par tablette et total général
+        window.applyDistFilter = function () {
+            const from = document.getElementById('distFrom')?.value || '';
+            const to   = document.getElementById('distTo')?.value || '';
+            const keep = r => (!from || r[2] >= from) && (!to || r[2] <= to);
+            let totalNets = 0, totalHH = 0;
+            document.querySelectorAll('#tab-distribution .dist-tablet-section').forEach(section => {
+                const tbody = section.querySelector('.dist-tbody');
+                if (!tbody) return;
+                const idx  = +tbody.dataset.distIdx;
+                const rows = (groups[idx] || []).filter(keep);
+                tables[idx]?.filter(keep);
+                const nets = rows.reduce((n, r) => n + (+r[5] || 0), 0);
+                section.style.display = nets > 0 ? '' : 'none';
+                section.querySelectorAll('.dist-tablet-nets, .dist-tablet-total').forEach(el => el.textContent = nets);
+                section.querySelectorAll('.dist-tablet-hh').forEach(el => el.textContent = rows.length);
+                totalNets += nets; totalHH += rows.length;
+            });
+            const tn = document.getElementById('distTotalNets'), th = document.getElementById('distTotalHH');
+            if (tn) tn.textContent = totalNets;
+            if (th) th.textContent = totalHH;
+        };
+        window.resetDistFilter = function () {
+            ['distFrom', 'distTo'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+            window.applyDistFilter();
+        };
+    })();
+    </script>
 
     </div>{{-- /tab-distribution --}}

@@ -1,0 +1,107 @@
+# Tests puis publication d'une version déployable pour l'hébergement LWS.
+#
+# Le SSH de LWS n'est pas joignable depuis GitHub (filtrage par adresse IP) : c'est donc le
+# SERVEUR qui vient chercher les nouvelles versions (tâche cron → deploy/server-pull.sh).
+#
+#  - Pull request vers main : tests uniquement.
+#  - Push sur main (ou lancement manuel) : tests → si OK, construction de l'archive de production
+#    (code + vendor sans dépendances de développement) publiée comme « Release » GitHub
+#    deploy-<n>. Le serveur la détecte, la télécharge et l'installe (sauvegarde, migrations, caches).
+#
+# Aucun secret à définir ici : le jeton GITHUB_TOKEN fourni par GitHub suffit pour publier.
+
+name: Tests et déploiement LWS
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: lws-production
+  cancel-in-progress: false
+
+jobs:
+  tests:
+    name: Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: mbstring, gd, zip, pdo_sqlite, sqlite3
+          coverage: none
+
+      - name: Cache Composer
+        uses: actions/cache@v4
+        with:
+          path: ~/.composer/cache/files
+          key: composer-${{ hashFiles('composer.lock') }}
+
+      - name: Dépendances
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Environnement de test
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+
+      - name: Tests
+        run: php artisan test
+
+      - name: Caches de production (routes, vues, configuration)
+        run: |
+          php artisan config:cache && php artisan route:cache && php artisan view:cache && php artisan event:cache
+          php artisan config:clear && php artisan route:clear && php artisan view:clear && php artisan event:clear
+
+  release:
+    name: Version de production
+    needs: tests
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write          # publier la Release
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: deploy-${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: mbstring, gd, zip
+          coverage: none
+
+      - name: Dépendances de production
+        run: composer install --no-dev --optimize-autoloader --no-interaction --prefer-dist --no-progress
+
+      - name: Archive
+        run: |
+          # Jamais inclus : .env, storage (journaux, sessions, fichiers), caches, tests, outils.
+          echo "$TAG ${GITHUB_SHA::7} $(date -u +%Y-%m-%dT%H:%M:%SZ)" > RELEASE
+          tar -czf release.tar.gz \
+            --exclude='./.git' --exclude='./.github' --exclude='./.claude' --exclude='./node_modules' \
+            --exclude='./tests' --exclude='./phpunit.xml' --exclude='./.env' \
+            --exclude='./storage' --exclude='./bootstrap/cache/*.php' --exclude='./public/storage' --exclude='./public/hot' \
+            --exclude='./release.tar.gz' \
+            .
+          sha256sum release.tar.gz | cut -d' ' -f1 > release.tar.gz.sha256
+          ls -lh release.tar.gz
+
+      - name: Publication (Release GitHub)
+        run: |
+          gh release create "$TAG" release.tar.gz release.tar.gz.sha256 \
+            --target "$GITHUB_SHA" --latest \
+            --title "Déploiement $TAG" \
+            --notes "Version testée de ${GITHUB_SHA::7} — installée automatiquement sur LWS par deploy/server-pull.sh."
+
+      - name: Nettoyage des anciennes versions (on garde les 10 dernières)
+        run: |
+          gh release list --limit 200 --json tagName,createdAt -q 'sort_by(.createdAt) | reverse | .[].tagName' \
+            | grep '^deploy-' | tail -n +11 \
+            | while read -r t; do gh release delete "$t" --cleanup-tag --yes; done

@@ -9,6 +9,7 @@
     $statusMeta = [
         'realise'  => ['Complet', 'bg-green-50 text-green-700 border-green-200'],
         'en_cours' => ['Partiel', 'bg-amber-50 text-amber-700 border-amber-200'],
+        'non_realise' => ['Non réalisé (Form 10a)', 'bg-red-50 text-red-700 border-red-200'],
     ];
     $armColor = ['1' => '#C41230', '2' => '#374151'];
     $barList = function (array $items, string $color, int $total) use ($pct) {
@@ -37,8 +38,8 @@
         ['Ménages attendus', $s['hhExpected'], $s['netsExpected'] . ' moustiquaires distribuées', 'var(--red)'],
         ['Visités', $s['hhVisited'], $pct($s['hhVisited'], $s['hhExpected']) . '% des attendus', '#2563EB'],
         ['Complets', $s['hhDone'], $s['hhPartial'] . ' partiel(s)', '#16A34A'],
-        ['Moustiq. prélevées', $n['assessed'], $pct($n['assessed'], $s['netsExpected']) . '% des distribuées', '#0F766E'],
-        ['Remplacées', $n['replaced'], $pct($n['replaced'], $n['verified']) . '% des vérifiées', '#7C3AED'],
+        ['Moustiq. retirées', $n['withdrawn'], $n['assessed'] . ' fiche(s) Form 10 · ' . $n['notSeen'] . ' non vue(s)', '#0F766E'],
+        ['Remplacées', $n['replaced'], $pct($n['replaced'], $n['withdrawn']) . '% des retirées', '#7C3AED'],
         ['Alertes cohérence', count($d['alerts']), 'à vérifier', '#DC2626'],
     ] as [$lbl, $val, $sub, $color])
     <div class="kpi-card card border-t-2 p-4" style="border-color:{{ $color }}">
@@ -65,9 +66,10 @@
             <div class="space-y-2">
                 @foreach ([
                     ['Ménages complets', $a['hhDone'], $a['hhExpected'], '#16A34A'],
-                    ['Moustiquaires prélevées / distribuées', $an['assessed'], $a['netsExpected'], '#0F766E'],
+                    ['Fiches Form 10 / moustiquaires distribuées', $an['assessed'], $a['netsExpected'], '#64748B'],
+                    ['Moustiquaires retirées / distribuées', $an['withdrawn'], $a['netsExpected'], '#0F766E'],
                     ['Vérifiées (étude, bonne marque)', $an['verified'], $an['assessed'], $c],
-                    ['Remplacées (code saisi)', $an['replaced'], $an['verified'], '#7C3AED'],
+                    ['Remplacées (code saisi) / retirées', $an['replaced'], $an['withdrawn'], '#7C3AED'],
                     ['Suspendues au moment du prélèvement', $an['hanging'], $an['verified'], '#0EA5E9'],
                     ['Utilisées la nuit dernière', $an['usedLastNight'], $an['verified'], '#16A34A'],
                     ['Utilisées chaque nuit (7/7)', $an['everyNight'], $an['verified'], '#2563EB'],

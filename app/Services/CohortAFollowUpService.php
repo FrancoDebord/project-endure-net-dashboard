@@ -8,7 +8,9 @@ use Illuminate\Support\Facades\Cache;
 
 /**
  * Suivi Cohorte A (6, 12, 24, 36 mois) — agrégation des formulaires
- * Visite Ménage, Questionnaire Base, Membres, Avant Suivi, Form 7, Form 8, Form 9.
+ * Visite Ménage, Questionnaire Base, Membres, Avant Suivi, Form 7, Form 9.
+ * Le Form 8 n'est plus rempli : le Form 9 est piloté par Q29/Q30 du Questionnaire Base
+ * (moustiquaire = Oui → une instance de Form 9 par moustiquaire déclarée en Q30).
  */
 class CohortAFollowUpService
 {
@@ -19,7 +21,7 @@ class CohortAFollowUpService
     // ══════════════════════════════════════════════════════════════════════════
     // SUIVI COHORTE A (6, 12, 24, 36 mois)
     // Formulaires : Visite Ménage, Questionnaire Base, Membres du ménage,
-    //               Formulaire Avant Suivi, Form 7, Form 8, Form 9
+    //               Formulaire Avant Suivi, Form 7, Form 9 (selon Q29/Q30)
     // ══════════════════════════════════════════════════════════════════════════
 
     /** Code de la fenêtre de suivi (fu_number / attrition_followup_evt) */
@@ -33,9 +35,9 @@ class CohortAFollowUpService
         'realise'     => 'Suivi réalisé',
     ];
 
-    private const FU_NOTDONE_REASONS = [
+    public const FU_NOTDONE_REASONS = [
         '1' => 'Répondant éligible absent/indisponible', '2' => 'Refus de participer',
-        '3' => 'Répondant malade/incapable de répondre', '99' => 'Autre',
+        '3' => 'Répondant malade/incapable de répondre', '4' => 'Ménage déménagé et introuvable', '99' => 'Autre',
     ];
     private const NET_ABSENCE_REASONS = [
         '1' => 'Volée', '2' => 'Détruite accidentellement', '3' => 'Vendue',
@@ -43,6 +45,10 @@ class CohortAFollowUpService
         '7' => 'Utilisée pour d\'autres usages', '10' => 'Utilisée par la famille ailleurs',
         '99' => 'Autre', '9' => 'Ne sait pas',
     ];
+    /** Attrition due à l'usure (PMI « wear and tear ») : détruite, jetée, utilisée à d'autres usages */
+    public const ATTRITION_WEAR  = ['2', '6', '7'];
+    /** Autres causes d'attrition : volée, vendue, donnée (famille / autres), utilisée par la famille ailleurs */
+    public const ATTRITION_OTHER = ['1', '3', '4', '5', '10'];
     private const NET_LOCATIONS = [
         '1' => 'Suspendue au-dessus du couchage', '2' => 'Suspendue, repliée/attachée',
         '3' => 'Non suspendue, non rangée', '4' => 'Rangée sans emballage',
@@ -111,15 +117,12 @@ class CohortAFollowUpService
         'oth_net_src_friend' => 'Proches / amis', 'oth_net_src_pharm' => 'Magasin / pharmacie',
         'oth_net_src_market' => 'Marché / vendeur ambulant', 'oth_net_source' => 'Autre source',
     ];
-    private const MEMBER_STATUS = [
-        '1' => 'Présent', '2' => 'A quitté définitivement', '3' => 'Décédé', '4' => 'Absence temporaire',
-    ];
 
     /**
      * Charge tous les suivis Cohorte A.
      * @return array{households: Collection, timepoints: array, dags: array}
      */
-    public const COMPUTED_CACHE_KEY = 'cohortA.followup.computed.v3';
+    public const COMPUTED_CACHE_KEY = 'cohortA.followup.computed.v8';
 
     public function loadAll(): array
     {
@@ -166,14 +169,65 @@ class CohortAFollowUpService
     /** Indice proportionnel de trous (OMS) : poids 1 / 23 / 196 / 576 */
     private static function phi(array $r): ?int
     {
-        if (($r['net_present'] ?? '') !== '1' || ($r['net_location'] ?? '') === '6') return null;
+        // Trous comptés seulement si la moustiquaire a été vue (Q5.1 ; vide = fiche antérieure à la question)
+        if (($r['net_present'] ?? '') !== '1' || ($r['net_location'] ?? '') === '6' || ($r['fu_bednet_seen'] ?? '') === '0') return null;
+        // Complètement déchirée (999) : pas de comptage possible → classée « déchirée » à part (cf. cohortANetStats)
+        if (self::isFullyTorn($r)) return null;
         $holes = $r['itn_has_holes'] ?? '';
         if ($holes === '0') return 0;
         if ($holes !== '1') return null;
-        return (int) ($r['itn_hole_size1'] ?? 0) * 1
-             + (int) ($r['itn_hole_size2'] ?? 0) * 23
-             + (int) ($r['itn_hole_size3'] ?? 0) * 196
-             + (int) ($r['itn_hole_size4'] ?? 0) * 576;
+        $h = self::holeCounts($r);
+        return $h[1] * 1 + $h[2] * 23 + $h[3] * 196 + $h[4] * 576;
+    }
+
+    /** Zones de comptage des trous du Form 7 : toit + 4 côtés */
+    public const HOLE_ZONES = ['roof', 'z1', 'z2', 'z3', 'z4'];
+
+    /** Valeur saisie dans le comptage quand la moustiquaire est complètement déchirée (trous non comptables) */
+    public const TORN_VALUE = '999';
+
+    /** Champs du comptage des trous (5 zones × 4 tailles) */
+    public static function holeFields(): array
+    {
+        $out = [];
+        foreach (self::HOLE_ZONES as $z) foreach ([1, 2, 3, 4] as $k) $out[] = "{$z}_itn_hole_size{$k}";
+        return $out;
+    }
+
+    /** Nombre de champs du comptage à 999 (0 à 20) */
+    public static function tornFieldCount(array $r): int
+    {
+        return count(array_filter(self::holeFields(), fn($f) => trim((string) ($r[$f] ?? '')) === self::TORN_VALUE));
+    }
+
+    /** Moustiquaire complètement déchirée : 999 saisi dans le comptage des trous */
+    public static function isFullyTorn(array $r): bool
+    {
+        return self::tornFieldCount($r) > 0;
+    }
+
+    /**
+     * Nombre de trous par taille (1 à 4) d'une fiche Form 7.
+     * Les trous sont comptés par zone ({zone}_itn_hole_size{k}) ; le total calculé
+     * sum_holes_size{k} est utilisé s'il est renseigné, sinon on additionne les zones.
+     * @return array<int,int>
+     */
+    public static function holeCounts(array $r): array
+    {
+        $out = [];
+        $torn = self::isFullyTorn($r);
+        foreach ([1, 2, 3, 4] as $k) {
+            // 999 = « complètement déchirée », pas un nombre de trous : exclu des sommes
+            if ($torn) {
+                $out[$k] = array_sum(array_map(fn($z) => ($v = trim((string) ($r["{$z}_itn_hole_size{$k}"] ?? ''))) === self::TORN_VALUE ? 0 : (int) $v, self::HOLE_ZONES));
+                continue;
+            }
+            $sum = trim((string) ($r["sum_holes_size{$k}"] ?? ''));
+            $out[$k] = is_numeric($sum)
+                ? (int) $sum
+                : array_sum(array_map(fn($z) => (int) ($r["{$z}_itn_hole_size{$k}"] ?? 0), self::HOLE_ZONES));
+        }
+        return $out;
     }
 
     private static function countBy(Collection $rows, string $field, array $labels): array
@@ -221,13 +275,23 @@ class CohortAFollowUpService
         $durations = $present->pluck('net_duration_months')->filter(fn($v) => is_numeric($v) && (int) $v !== 98)->map(fn($v) => (int) $v);
         $sleepers  = $present->where('net_used_last_night', '1')->pluck('fu_num_pers_net')->filter(fn($v) => is_numeric($v) && (int) $v > 0)->map(fn($v) => (int) $v);
         $phis    = $f7->map(fn($r) => self::phi($r))->filter(fn($v) => $v !== null)->values();
+        // Complètement déchirées (999) : catégorie « déchirée » sans valeur de pHI (hors médiane)
+        $fullyTorn = $present->filter(fn($r) => ($r['net_location'] ?? '') !== '6' && ($r['fu_bednet_seen'] ?? '') !== '0' && self::isFullyTorn($r))->count();
         $sorted  = $phis->sort()->values();
         $median  = $sorted->isEmpty() ? null
             : ($sorted->count() % 2 ? $sorted[intdiv($sorted->count(), 2)]
                : ($sorted[$sorted->count() / 2 - 1] + $sorted[$sorted->count() / 2]) / 2);
 
+        // Attrition (classification PMI des moustiquaires perdues) :
+        // usure = détruite, jetée, utilisée à d'autres usages ; autre = volée, vendue, donnée, utilisée ailleurs
+        $lostWear  = $absent->whereIn('net_absence_reason', self::ATTRITION_WEAR)->count();
+        $lostOther = $absent->whereIn('net_absence_reason', self::ATTRITION_OTHER)->count();
+
         return [
             'assessed'      => $f7->count(),
+            'attrWear'      => $lostWear,
+            'attrOther'     => $lostOther,
+            'attrUnknown'   => $absent->count() - $lostWear - $lostOther,
             'present'       => $present->count(),
             'absent'        => $f7->where('net_present', '0')->count(),
             'hanging'       => $present->whereIn('net_location', ['1', '2'])->count(),
@@ -236,10 +300,11 @@ class CohortAFollowUpService
             'washed'        => $present->where('itn_ever_washed', '1')->count(),
             'withHoles'     => $present->where('itn_has_holes', '1')->count(),
             'repaired'      => $present->filter(fn($r) => (int) ($r['itn_hole_repaired_full'] ?? 0) + (int) ($r['itn_hole_repaired_partial'] ?? 0) > 0)->count(),
-            'phiAssessed'   => $phis->count(),
+            'phiAssessed'   => $phis->count() + $fullyTorn,
             'phiGood'       => $phis->filter(fn($v) => $v <= 64)->count(),
             'phiAcceptable' => $phis->filter(fn($v) => $v >= 65 && $v <= 642)->count(),
-            'phiTorn'       => $phis->filter(fn($v) => $v >= 643)->count(),
+            'phiTorn'       => $phis->filter(fn($v) => $v >= 643)->count() + $fullyTorn,
+            'fullyTorn'     => $fullyTorn,
             'phiMedian'     => $median,
             'absenceReasons'=> self::countBy($f7->where('net_present', '0'), 'net_absence_reason', self::NET_ABSENCE_REASONS),
             'locations'     => self::countBy($present, 'net_location', self::NET_LOCATIONS),
@@ -290,10 +355,10 @@ class CohortAFollowUpService
             ->filter(function ($id) use ($main, $f7ByHh, $f9ByHh, $filled) {
                 $m = $main->get($id, []);
                 return $f7ByHh->has($id) || $f9ByHh->has($id)
-                    || $filled($m, ['fu_date', 'fu_done', 'fu_check_other_nets']);
+                    || $filled($m, ['fu_date', 'fu_done']);
             })->values();
         foreach ($outside as $id) {
-            $alerts[] = ['type' => 'warning', 'hh' => $id, 'msg' => 'Formulaires Cohorte A (Avant suivi / Form 7 / 8 / 9) saisis pour un ménage hors Cohorte A'];
+            $alerts[] = ['type' => 'warning', 'hh' => $id, 'msg' => 'Formulaires Cohorte A (Avant suivi / Form 7 / Form 9) saisis pour un ménage hors Cohorte A'];
         }
 
         $hhRows = $cohortA->map(function ($hh, $id) use ($main, $f7ByHh, $f9ByHh, $memByHh, $baselineNets, $filled, $expectedCode, &$alerts) {
@@ -308,7 +373,6 @@ class CohortAFollowUpService
                 'membres' => $mem->count() > 0,
                 'avant'   => $filled($m, ['fu_date', 'fu_hh_present', 'fu_done']),
                 'f7'      => $f7->count() > 0,
-                'f8'      => ($m['fu_check_other_nets'] ?? '') !== '',
                 'f9'      => $f9->count() > 0,
             ];
             $hasAny = in_array(true, $forms, true);
@@ -317,8 +381,9 @@ class CohortAFollowUpService
                 : ($fuDone === '1' ? 'realise' : ($fuDone === '0' ? 'non_realise' : 'en_cours'));
 
             $netsExpected = (int) $baselineNets->get($id, 0);
-            $otherNetsYes = ($m['fu_check_other_nets'] ?? '') === '1';
-            $otherNetsN   = $otherNetsYes ? (int) ($m['fu_other_nets_n'] ?? 0) : 0;
+            // Form 9 : piloté par Q29 (moustiquaire) et Q30 (nb_moustiquaires) du Questionnaire Base
+            $otherNetsYes = ($m['moustiquaire'] ?? '') === '1';
+            $otherNetsN   = $otherNetsYes ? (int) ($m['nb_moustiquaires'] ?? 0) : 0;
 
             // Formulaires manquants (uniquement si le suivi est réalisé)
             $missing = [];
@@ -326,7 +391,6 @@ class CohortAFollowUpService
                 if (!$forms['visite'])  $missing[] = 'Visite';
                 if (!$forms['qb'])      $missing[] = 'Quest. Base';
                 if (!$forms['membres']) $missing[] = 'Membres';
-                if (!$forms['f8'])      $missing[] = 'Form 8';
                 if ($f7->count() < $netsExpected) $missing[] = 'Form 7 (' . $f7->count() . '/' . $netsExpected . ')';
                 if ($otherNetsYes && $f9->count() < $otherNetsN) $missing[] = 'Form 9 (' . $f9->count() . '/' . $otherNetsN . ')';
             }
@@ -344,7 +408,7 @@ class CohortAFollowUpService
                 $alerts[] = ['type' => 'critical', 'hh' => $id, 'msg' => 'Moustiquaire(s) n° ' . $dupNets->implode(', ') . ' saisie(s) plusieurs fois dans le Form 7'];
             }
             if (!$otherNetsYes && $f9->count() > 0) {
-                $alerts[] = ['type' => 'warning', 'hh' => $id, 'msg' => 'Form 9 rempli alors que Form 8 ≠ Oui'];
+                $alerts[] = ['type' => 'warning', 'hh' => $id, 'msg' => 'Form 9 rempli alors que Q29 du Questionnaire Base ≠ Oui'];
             }
             if ($f7->count() > $netsExpected && $netsExpected > 0) {
                 $alerts[] = ['type' => 'warning', 'hh' => $id, 'msg' => "Plus de Form 7 ({$f7->count()}) que de moustiquaires distribuées ({$netsExpected})"];
@@ -409,8 +473,11 @@ class CohortAFollowUpService
                 'otherNetsUsed' => $f9->where('other_net_used_last_night', '1')->count(),
                 'otherNetBrands'=> self::countBy($f9, 'fw_other_net_brand', self::OTHER_NET_BRANDS),
                 'members'       => $mem->count(),
-                'memberStatus'  => self::countBy($mem, 'member_status', self::MEMBER_STATUS),
-                'membersNew'    => $mem->where('member_baseline', '0')->count(),
+                'memberHh'      => $mem->pluck('household_id')->unique()->count(),
+                'memberLiveHere'=> $mem->where('c_live_here', '1')->count(),
+                'memberSlept'   => $mem->where('c_spent_last_night', '1')->count(),
+                'memberUnder5'  => $mem->filter(fn($r) => ($r['c_age_years'] ?? '') !== '' && (int) $r['c_age_years'] < 5)->count(),
+                'memberFemale'  => $mem->where('c_sex', '2')->count(),
             ];
         };
 
@@ -432,17 +499,20 @@ class CohortAFollowUpService
             return [
                 'hh'       => $r['household_id'],
                 'bras'     => $hh['bras'] ?? '—',
+                'brasKey'  => $hh['brasKey'] ?? '',
                 'village'  => $hh['village'] ?? '—',
                 'num'      => $r['fu_num_hh_itn'] ?? '',
                 'code'     => $r['fu_itn_id_saisie'] ?? '',
                 'date'     => $r['afw_date'] ?? '',
                 'present'  => $r['net_present'] ?? '',
                 'absence'  => self::NET_ABSENCE_REASONS[$r['net_absence_reason'] ?? ''] ?? '',
+                'absenceCode' => (string) ($r['net_absence_reason'] ?? ''),
                 'location' => self::NET_LOCATIONS[$r['net_location'] ?? ''] ?? '',
                 'used'     => $r['net_used_last_night'] ?? '',
                 'use7'     => self::NET_USE_7N[$r['itn_utilisation_7j'] ?? ''] ?? '',
                 'washed'   => $r['itn_ever_washed'] ?? '',
                 'phi'      => self::phi($r),
+                'fullyTorn'=> ($r['net_present'] ?? '') === '1' && self::isFullyTorn($r),
             ];
         })->sortBy(fn($r) => [$r['hh'], (int) $r['num']])->values()->all();
 
@@ -514,6 +584,39 @@ class CohortAFollowUpService
             'openAnswers'=> $openAnswers,
             'alerts'     => $alerts,
             'outside'    => $outside->all(),
+            'tabletDaily'=> self::tabletDaily($main),
+        ];
+    }
+
+    /**
+     * Visites (Form 1a Visite Ménage) par tablette et par jour à cet événement :
+     * a_tablette_id × a_date_visite_id (tous les ménages visités).
+     */
+    private static function tabletDaily(Collection $main): array
+    {
+        $visits = $main->filter(fn($r) => ($r['a_date_visite_id'] ?? '') !== '')
+            ->map(fn($r) => [
+                'tablet' => strtolower(trim($r['a_tablette_id'] ?? '')) ?: '(non renseignée)',
+                'date'   => substr($r['a_date_visite_id'], 0, 10),
+            ]);
+        $dates = $visits->pluck('date')->unique()->sort()->values();
+
+        $rows = $visits->groupBy('tablet')->map(function ($g, $tablet) use ($dates) {
+            $byDate = $g->countBy('date');
+            return [
+                'tablet' => $tablet,
+                'counts' => $dates->mapWithKeys(fn($d) => [$d => $byDate->get($d, 0)])->all(),
+                'total'  => $g->count(),
+                'days'   => $byDate->count(),
+            ];
+        })->sortBy('tablet', SORT_NATURAL)->values();
+
+        return [
+            'dates'     => $dates->all(),
+            'rows'      => $rows->all(),
+            'dayTotals' => $dates->mapWithKeys(fn($d) => [$d => $visits->where('date', $d)->count()])->all(),
+            'total'     => $visits->count(),
+            'max'       => (int) $rows->flatMap(fn($r) => array_values($r['counts']))->max(),
         ];
     }
 

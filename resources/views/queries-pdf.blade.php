@@ -107,6 +107,9 @@ ul.qf li b {
         @if ($q['tablet'])
             <li><b>Tablette :</b> {{ $q['tablet'] }}</li>
         @endif
+        @if (!empty($q['dag']))
+            <li><b>DAG :</b> {{ $q['dag'] }}</li>
+        @endif
         @if ($q['initials'])
             <li><b>Initiales :</b> {{ $q['initials'] }}</li>
         @endif

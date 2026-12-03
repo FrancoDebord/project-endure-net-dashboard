@@ -49,6 +49,7 @@ class RapportAgentsController extends Controller
         // Cohorte A : un enregistrement par ménage visité
         $allA  = collect($this->fuA->loadAll()['timepoints'][self::TP]['households']);
         $rowsA = $allA->filter(fn($h) => $inRange($h['date']))->map(fn($h) => [
+            'arm'    => (string) ($h['brasKey'] ?? ''),
             'day'    => $day($h['date']),
             'tablet' => ($h['tablet'] ?? '') ?: '(non renseignée)',
             'hh'     => $h['id'],
@@ -69,7 +70,7 @@ class RapportAgentsController extends Controller
             ->map(function ($r) use ($day, $agentKey, $tabByAgentDay, $tabByAgent) {
                 $k = $agentKey($r['agent']);
                 $t = $tabByAgentDay->get($k . '|' . $day($r['date'])) ?? $tabByAgent->get($k);
-                return ['day' => $day($r['date']), 'hh' => $r['hh'],
+                return ['arm' => (string) ($r['brasKey'] ?? ''), 'day' => $day($r['date']), 'hh' => $r['hh'], 'withdrawn' => (bool) ($r['withdrawn'] ?? false),
                         'tablet' => $t ?: 'Cohorte B · ' . ($k ?: '?'), 'inferred' => (bool) $t];
             });
 
@@ -80,40 +81,126 @@ class RapportAgentsController extends Controller
             try {
                 $rowsK = collect($this->accum->loadAll()['activity'] ?? [])
                     ->filter(fn($s) => $inRange($s['date']) && $s['status'] === 'realise')
-                    ->map(fn($s) => ['day' => $day($s['date']), 'hh' => $s['hh'], 'tablet' => 'Kobo · ' . $s['binome']]);
+                    ->map(fn($s) => ['day' => $day($s['date']), 'hh' => $s['hh'], 'binome' => $s['binome'],
+                                     'arm' => match ($s['bras'] ?? '') { 'PermaNet Dual' => '1', 'Interceptor G2' => '2', default => '' }]);
             } catch (\Throwable $e) {
                 $koboError = 'Données Kobo indisponibles : ' . $e->getMessage();
             }
         }
 
-        $measure = function (Collection $a, Collection $b, Collection $k) {
+        $arms = ['1' => 'PermaNet Dual', '2' => 'Interceptor G2'];
+
+        // Suivi des cohortes, mesuré séparément pour chaque bras
+        $measure = function (Collection $a, Collection $b) {
             $hhB = $b->pluck('hh')->unique()->count();
             return [
                 'visited' => $a->count() + $hhB,
                 'found'   => $a->where('found', true)->count() + $hhB,
                 'netsA'   => $a->sum('nets'),
-                'netsB'   => $b->count(),
-                'accum'   => $k->pluck('hh')->unique()->count(),
+                'netsB'   => $b->where('withdrawn', true)->count(),
             ];
         };
+        $byArm = fn(Collection $a, Collection $b) => collect($arms)->map(fn($l, $k) =>
+            $measure($a->where('arm', $k), $b->where('arm', $k)))->all();
 
-        $dates  = $rowsA->pluck('day')->merge($rowsB->pluck('day'))->merge($rowsK->pluck('day'))->unique()->sort()->values();
-        $byDate = $dates->map(fn($d) => ['label' => $d] + $measure(
-            $rowsA->where('day', $d), $rowsB->where('day', $d), $rowsK->where('day', $d)))->all();
+        $dates  = $rowsA->pluck('day')->merge($rowsB->pluck('day'))->unique()->sort()->values();
+        $byDate = $dates->map(fn($d) => ['label' => $d, 'arms' => $byArm($rowsA->where('day', $d), $rowsB->where('day', $d))])->all();
 
-        $tablets  = $rowsA->pluck('tablet')->merge($rowsB->pluck('tablet'))->unique()->sort(SORT_NATURAL)->values()
-            ->merge($rowsK->pluck('tablet')->unique()->sort(SORT_NATURAL)->values());
-        $byTablet = $tablets->map(fn($t) => ['label' => $t] + $measure(
-            $rowsA->where('tablet', $t), $rowsB->where('tablet', $t), $rowsK->where('tablet', $t)) + [
+        $tablets  = $rowsA->pluck('tablet')->merge($rowsB->pluck('tablet'))->unique()->sort(SORT_NATURAL)->values();
+        $byTablet = $tablets->map(fn($t) => [
+            'label'    => $t,
+            'arms'     => $byArm($rowsA->where('tablet', $t), $rowsB->where('tablet', $t)),
             'inferred' => $rowsB->where('tablet', $t)->contains('inferred', true),
         ])->all();
+        $total = $byArm($rowsA, $rowsB);
+        // Ménages sans bras connu (ne devrait pas arriver) : signalés sous le tableau
+        $noArm = $rowsA->where('arm', '')->count() + $rowsB->where('arm', '')->pluck('hh')->unique()->count();
 
-        $total = $measure($rowsA, $rowsB, $rowsK);
+        // Accumulation MII (Kobo) : ménages enquêtés par bras, par date et par binôme
+        $accumArms = fn(Collection $k) => collect($arms)->map(fn($l, $a) => $k->where('arm', $a)->pluck('hh')->unique()->count())->all()
+            + ['all' => $k->pluck('hh')->unique()->count()];
+        $accumByDate   = $rowsK->groupBy('day')->sortKeys()->map(fn($g, $d) => ['label' => $d] + $accumArms($g))->values()->all();
+        $accumByBinome = $rowsK->groupBy('binome')->sortKeys(SORT_NATURAL)->map(fn($g, $b) => ['label' => $b] + $accumArms($g))->values()->all();
+        $accumTotal    = $accumArms($rowsK);
+
+        // ── Synthèse de la période et avancement cumulé (mêmes définitions que le rapport détaillé) ──
+        $upToEnd  = fn(?string $d) => ($d = substr((string) $d, 0, 10)) !== '' && $d <= $fin;
+        $tpA      = $this->fuA->loadAll()['timepoints'][self::TP];
+        $tpB      = $this->fuB->loadAll()['timepoints'][self::TP];
+        $periodA  = $allA->filter(fn($h) => $inRange($h['date']));
+        $periodB  = collect($tpB['netRows'])->filter(fn($r) => $inRange($r['date']));
+        $accAll   = collect();
+        $accSum   = null;
+        if ($withKobo && !$koboError) {
+            try {
+                $acc    = $this->accum->loadAll();
+                $accAll = collect($acc['activity'] ?? []);
+                $accSum = $acc['summary'];
+            } catch (\Throwable) {}
+        }
+        $periodK = $accAll->filter(fn($s) => $inRange($s['date']));
+        $kpi = [
+            'aVisited' => $periodA->count(),
+            'aDone'    => $periodA->where('status', 'realise')->count(),
+            'aNotDone' => $periodA->where('status', 'non_realise')->count(),
+            'aPartial' => $periodA->where('status', 'en_cours')->count(),
+            'aF7'      => $periodA->sum('f7Count'),
+            'bHh'      => $periodB->pluck('hh')->unique()->count(),
+            'bNets'    => $periodB->count(),
+            'bWithdrawn' => $periodB->where('withdrawn', true)->count(),
+            'kVisits'  => $periodK->count(),
+            'kDone'    => $periodK->where('status', 'realise')->count(),
+        ];
+        $cumA = $allA->filter(fn($h) => $upToEnd($h['date']));
+        $cumB = collect($tpB['netRows'])->filter(fn($r) => $upToEnd($r['date']));
+        $cumK = $accAll->filter(fn($s) => $upToEnd($s['date']));
+        $cumulative = [
+            'aExpected'  => $tpA['summary']['hhExpected'],
+            'aVisited'   => $cumA->count(),
+            'aDone'      => $cumA->where('status', 'realise')->count(),
+            'aNotDone'   => $cumA->where('status', 'non_realise')->count(),
+            'aF7'        => $cumA->sum('f7Count'),
+            'bHh'        => $cumB->pluck('hh')->unique()->count(),
+            'bNets'      => $cumB->count(),
+            'bWithdrawn' => $cumB->where('withdrawn', true)->count(),
+            'kExpected'  => $accSum['expected'] ?? null,
+            'kHh'        => $cumK->pluck('hh')->filter()->unique()->count(),
+            'kDone'      => $cumK->where('status', 'realise')->pluck('hh')->unique()->count(),
+        ];
+
+        // ── Résumé de l'attrition Cohorte A par bras (cumulé à la fin de la période) ──
+        // Ménages perdus de vue = suivis non réalisés / ménages clôturés (réalisés + non réalisés).
+        // Moustiquaires perdues = moustiquaires de l'étude absentes / évaluées (Form 7b),
+        // classées usure (détruite, jetée, autres usages) / autres causes (volée, vendue, donnée…) / non précisée.
+        $netsCum = collect($tpA['netRows'])->filter(fn($r) => $upToEnd($r['date']));
+        $attrition = collect($arms)->map(function ($lbl, $k) use ($cumA, $netsCum) {
+            $hh     = $cumA->where('brasKey', $k);
+            $done   = $hh->where('status', 'realise')->count();
+            $lost   = $hh->where('status', 'non_realise');
+            $nets   = $netsCum->where('brasKey', $k)->where('present', '!==', '');
+            $absent = $nets->where('present', '0');
+            $wear   = $absent->whereIn('absenceCode', CohortAFollowUpService::ATTRITION_WEAR)->count();
+            $other  = $absent->whereIn('absenceCode', CohortAFollowUpService::ATTRITION_OTHER)->count();
+            return [
+                'hhDone'    => $done,
+                'hhLost'    => $lost->count(),
+                'hhClosed'  => $done + $lost->count(),
+                'lostReasons' => $lost->countBy(fn($h) => CohortAFollowUpService::FU_NOTDONE_REASONS[$h['notDoneReason'] ?? ''] ?? 'Raison non renseignée')
+                    ->sortDesc()->all(),
+                'nets'      => $nets->count(),
+                'netsLost'  => $absent->count(),
+                'wear'      => $wear,
+                'other'     => $other,
+                'unknown'   => $absent->count() - $wear - $other,
+            ];
+        })->all();
 
         $fmt = fn(string $d) => Carbon::parse($d)->locale('fr')->isoFormat('dddd D MMMM YYYY');
         $periodLabel = $debut === $fin ? 'Journée du ' . $fmt($debut) : 'Du ' . $fmt($debut) . ' au ' . $fmt($fin);
 
-        $viewData = compact('debut', 'fin', 'periodLabel', 'byDate', 'byTablet', 'total', 'withKobo', 'koboError') + [
+        $viewData = compact('debut', 'fin', 'periodLabel', 'arms', 'byDate', 'byTablet', 'total', 'noArm',
+                            'accumByDate', 'accumByBinome', 'accumTotal', 'withKobo', 'koboError',
+                            'kpi', 'cumulative', 'attrition') + [
             'hasInferredB' => $rowsB->contains('inferred', true),
             'generatedAt'  => now()->locale('fr')->isoFormat('D MMMM YYYY [à] HH:mm'),
             'printMode'    => $request->query('format') === 'html',

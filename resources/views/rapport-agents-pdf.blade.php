@@ -10,7 +10,8 @@
     $z = fn($v) => $v ? $v : '<span class="zero">0</span>';
 @endphp
 <style>
-* { margin:0; padding:0; box-sizing:border-box; }
+/* Pas de « * » : dompdf porte les marges @page sur l élément html, que « * { margin:0 } » annulait */
+body, body * { margin:0; padding:0; box-sizing:border-box; }
 @page { margin: 12mm 11mm 16mm 11mm; size: A4 portrait; }
 body { font-family: DejaVu Sans, sans-serif; font-size: 8px; color:#1E293B; background:#fff; line-height:1.45; }
 
@@ -77,7 +78,7 @@ table.t tr.tot td { background:#E2E8F0 !important; font-weight:bold; border-top:
     <table><tr>
         <td style="width:46px"><div class="logo">AIRID</div></td>
         <td style="padding-left:8px">
-            <div class="h-org">ENDURE-Net · CREC / AIRID · District de Dassa-Zoumè</div>
+            <div class="h-org">ENDURE-Net · AIRID · District de Dassa-Zoumè</div>
             <div class="h-title">Rapport d'activité des agents de terrain — Suivi 6 mois</div>
             <div class="h-sub">{{ ucfirst($periodLabel) }}</div>
         </td>

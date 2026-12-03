@@ -40,7 +40,7 @@ class CohortBSelectionController extends Controller
             // Recharger les Form 10 depuis REDCap pour mettre à jour les moustiquaires prélevées
             Cache::store('file')->forget(CohortBFollowUpService::COMPUTED_CACHE_KEY);
             foreach (RedCapService::COHORT_B_EVENTS as $event) {
-                Cache::forget("redcap.fu_b.$event");
+                RedCapService::forgetFollowUp("redcap.fu_b.$event");
             }
             return $this->back($tp);
         }
@@ -51,6 +51,10 @@ class CohortBSelectionController extends Controller
             'arms'         => $this->selection->state($tp),
             'activeCounts' => CohortBNetSelectionService::activeCounts(),
             'defaultTarget'=> CohortBNetSelectionService::DEFAULT_TARGET,
+            'members'      => \App\Services\CohortHouseholds::baselineMembers(app(RedCapService::class)->getMemberData()),
+            'clusterOptions' => $this->clusterOptions($tp),
+            // tirage ciblé : grappes et nombres de moustiquaires disponibles par bras
+            'targetedOptions' => collect(CohortBNetSelectionService::ARMS)->map(fn($l, $arm) => $this->selection->targetedOptions($tp, (string) $arm))->all(),
         ]);
     }
 
@@ -72,6 +76,87 @@ class CohortBSelectionController extends Controller
             'village'    => (string) (explode('|', (string) $request->query('vt', ''), 2)[0] ?? ''),
             'tablet'     => (string) (explode('|', (string) $request->query('vt', ''), 2)[1] ?? $request->query('tablet', '')),
         ]);
+    }
+
+    /**
+     * Lignes sélectionnées (non libérées) des deux bras, regroupées par village / grappe.
+     * @return \Illuminate\Support\Collection<array{key: string, village: string, cluster: string, arm: string, armColor: string, rows: \Illuminate\Support\Collection, toTake: int, withdrawn: int}>
+     */
+    private function clusterSections(string $tp, bool $onlyPending, string $cluster = ''): \Illuminate\Support\Collection
+    {
+        $rows = collect();
+        foreach ($this->selection->state($tp) as $arm => $a) {
+            foreach ($a['state']['rows'] ?? [] as $r) {
+                if ($r['state'] === 'released' || ($onlyPending && $r['state'] !== 'pending')) continue;
+                $r['stKey'] = match (true) {
+                    $r['state'] === 'pending' => $r['reserve'] ? 'reserve' : 'pending',
+                    $r['failed']              => 'failed',
+                    $r['shortfall'] > 0 && !$r['incomplete'] => 'partial',
+                    default                   => 'visited',
+                };
+                $rows->push($r + ['arm' => $a['label'], 'armColor' => $a['color'], 'armKey' => $arm]);
+            }
+        }
+
+        return $rows->groupBy(fn($r) => ($r['village'] ?? '—') . '|' . ($r['cluster'] ?? '—'))
+            ->when($cluster !== '', fn($c) => $c->only([$cluster]))
+            ->map(fn($g, $key) => [
+                'key'       => $key,
+                'village'   => $g->first()['village'] ?? '—',
+                'cluster'   => $g->first()['cluster'] ?? '—',
+                'arm'       => $g->pluck('arm')->unique()->implode(' + '),
+                'armColor'  => $g->first()['armColor'],
+                'rows'      => $g->sortBy(fn($r) => [$r['armKey'], $r['rank'], $r['rowId']])->values(),
+                'toTake'    => $g->sum('toTake'),
+                'withdrawn' => $g->where('state', 'visited')->sum(fn($r) => $r['tp']['withdrawn']),
+            ])
+            ->sortKeys(SORT_NATURAL)->values();
+    }
+
+    /** Liste des grappes (village|grappe => libellé) ayant des ménages sélectionnés, pour le menu PDF */
+    private function clusterOptions(string $tp): array
+    {
+        return $this->clusterSections($tp, false)->mapWithKeys(fn($s) => [$s['key'] => "{$s['cluster']} ({$s['arm']}, {$s['rows']->count()} mén.)"])->all();
+    }
+
+    /** GET /cohorte-b/selection/pdf?suivi=suivi6&cluster=Village|Grappe&only=pending[&format=html] — une page par village / grappe */
+    public function pdf(Request $request): \Illuminate\Http\Response
+    {
+        set_time_limit(300);
+        $tp          = $this->validTp($request->query('suivi'));
+        $cluster     = (string) $request->query('cluster', '');
+        $onlyPending = $request->query('only') === 'pending';
+        $suiviLabel  = CohortBFollowUpService::FU_B_LABELS[$tp];
+
+        $viewData = [
+            'sections'    => $this->clusterSections($tp, $onlyPending, $cluster),
+            'suiviLabel'  => $suiviLabel,
+            'onlyPending' => $onlyPending,
+            'cluster'     => $cluster !== '' ? (explode('|', $cluster, 2)[1] ?? $cluster) : '',
+            'members'     => \App\Services\CohortHouseholds::baselineMembers(app(RedCapService::class)->getMemberData()),
+        ];
+        if ($request->query('format') === 'html') {
+            return response()->view('cohort-b-selection-pdf', $viewData + ['printMode' => true]);
+        }
+
+        $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('cohort-b-selection-pdf', $viewData);
+        $pdf->setPaper('A4', 'landscape');
+        $pdf->setOption([
+            'isHtml5ParserEnabled' => true, 'isRemoteEnabled' => false, 'isPhpEnabled' => false,
+            'defaultFont' => 'dejavu sans', 'dpi' => 96,
+        ]);
+        $pdf->render();
+        $dompdf = $pdf->getDomPDF();
+        $canvas = $dompdf->getCanvas();
+        $font   = $dompdf->getFontMetrics()->getFont('DejaVu Sans');
+        $grey   = [0.4, 0.45, 0.55];
+        $canvas->page_text(28, $canvas->get_height() - 24,
+            "ENDURE-Net · Cohorte B · Prélèvement des moustiquaires · {$suiviLabel} · imprimé le " . now()->format('d/m/Y H:i'), $font, 7, $grey);
+        $canvas->page_text($canvas->get_width() - 90, $canvas->get_height() - 24, 'Page {PAGE_NUM} / {PAGE_COUNT}', $font, 7, $grey);
+
+        $slug = $viewData['cluster'] !== '' ? '_' . preg_replace('/[^A-Za-z0-9-]+/', '-', $viewData['cluster']) : '_toutes-grappes';
+        $name = 'cohorteB-prelevement_' . str_replace(' ', '', $suiviLabel) . $slug . ($onlyPending ? '_a-visiter' : '') . '_' . now()->format('Y-m-d') . '.pdf';
+        return $pdf->download($name);
     }
 
     /** POST — tirage initial */
@@ -159,7 +244,9 @@ class CohortBSelectionController extends Controller
             $meta = [
                 ['Suivi', CohortBFollowUpService::FU_B_LABELS[$draw->timepoint] ?? $draw->timepoint],
                 ['Bras', CohortBNetSelectionService::ARMS[$draw->arm] ?? $draw->arm],
-                ['Lot', $draw->batch === 1 ? 'Tirage initial' : 'Complément ' . ($draw->batch - 1)],
+                ['Lot', CohortBNetSelectionService::batchLabel($draw->batch, $draw->replaces_household, $draw->criteria !== null)],
+                ...($draw->criteria ? [['Critères du tirage ciblé', "Grappe {$draw->criteria['cluster']} ({$draw->criteria['village']}), "
+                    . "{$draw->criteria['nets']} moustiquaire(s) disponible(s), {$draw->criteria['count']} ménage(s)"]] : []),
                 ['Graine', $draw->seed],
                 ['Moustiquaires à couvrir', $draw->need_nets],
                 ['Ménages de réserve', $draw->reserve],
@@ -213,6 +300,58 @@ class CohortBSelectionController extends Controller
             return $this->back($row->timepoint)->with('error', $e->getMessage());
         }
         return $this->back($row->timepoint)->with('success', "Ménage {$row->household_id} libéré.");
+    }
+
+    /**
+     * POST — remplacer un ménage indisponible par un ménage du même village, de la même grappe et, si possible,
+     * avec le même nombre de moustiquaires. Le ménage est libéré automatiquement s'il ne l'était pas.
+     */
+    public function replaceOne(Request $request, CbSelectedHousehold $row): RedirectResponse
+    {
+        $v = $request->validate([
+            'reason' => 'nullable|string|max:100',
+            'seed'   => 'nullable|integer|min:1|max:' . CohortBNetSelectionService::SEED_MAX,
+        ]);
+        try {
+            $r = $this->selection->replace($row, trim((string) ($v['reason'] ?? '')) ?: 'Ménage indisponible', isset($v['seed']) ? (int) $v['seed'] : null);
+        } catch (\RuntimeException $e) {
+            return $this->back($row->timepoint)->with('error', $e->getMessage());
+        }
+        return $this->back($row->timepoint)->with('success',
+            "Ménage {$row->household_id}" . ($r['released'] ? ' libéré et' : '') . ($r['visited'] ? ($r['partial'] ? " (retrait partiel : {$r['withdrawn']} retirée(s), {$r['wanted']} manquante(s))" : ' (visité sans retrait)') : '') . " remplacé par {$r['replacement']}"
+            . " (tiré au hasard parmi {$r['poolSize']} candidat(s) du même village / même grappe, graine {$r['seed']})."
+            . ($r['exact']
+                ? " Même nombre de moustiquaires : {$r['nets']}."
+                : " ⚠ Aucun candidat avec {$r['wanted']} moustiquaire(s) : nombre le plus proche retenu ({$r['nets']})."));
+    }
+
+    /**
+     * POST — tirage ciblé : tirer au hasard un (ou quelques) ménage(s) d'une grappe précise ayant un nombre précis
+     * de moustiquaires disponibles. Ajouté à la sélection existante, qui n'est pas modifiée.
+     */
+    public function drawTargeted(Request $request): RedirectResponse
+    {
+        $v = $request->validate([
+            'suivi'   => 'required|in:' . implode(',', array_keys(CohortBFollowUpService::FU_B_LABELS)),
+            'arm'     => 'required|in:1,2',
+            'cluster' => 'required|string|max:200',          // « village|grappe »
+            'nets'    => 'required|integer|min:1|max:50',
+            'count'   => 'nullable|integer|min:1|max:20',
+            'seed'    => 'nullable|integer|min:1|max:' . CohortBNetSelectionService::SEED_MAX,
+        ]);
+        [$village, $cluster] = array_pad(explode('|', $v['cluster'], 2), 2, '');
+        $label = CohortBNetSelectionService::ARMS[$v['arm']];
+        $count = (int) ($v['count'] ?? 1);
+        try {
+            $r = $this->selection->drawTargeted($v['suivi'], $v['arm'], $village, $cluster, (int) $v['nets'], $count,
+                isset($v['seed']) ? (int) $v['seed'] : null);
+        } catch (\RuntimeException $e) {
+            return $this->back($v['suivi'])->with('error', "{$label} : " . $e->getMessage());
+        }
+        return $this->back($v['suivi'])->with('success',
+            "{$label} — tirage ciblé (graine {$r['seed']}) : " . implode(', ', $r['picked'])
+            . " tiré(s) au hasard parmi {$r['poolSize']} ménage(s) de la grappe {$cluster} ({$village}) ayant {$v['nets']} moustiquaire(s) disponible(s)."
+            . " Ajouté(s) en fin de liste, à prélever.");
     }
 
     /** POST — supprimer la sélection d'un bras pour ce suivi */

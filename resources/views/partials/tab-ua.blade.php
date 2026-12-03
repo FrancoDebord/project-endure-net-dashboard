@@ -471,10 +471,28 @@
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
                             </svg>
                             <span class="section-title mb-0">Détail par ménage — User Acceptability</span>
-                            <span class="text-xs text-gray-400 bg-gray-100 px-2 py-0.5 rounded-full">{{ $uaRows->count() }}</span>
+                            <span id="uaCount" class="text-xs text-gray-400 bg-gray-100 px-2 py-0.5 rounded-full">{{ $uaRows->count() }}</span>
                         </div>
                     </summary>
                     <div class="px-6 pb-6">
+                        <div class="flex flex-wrap items-center gap-2 mb-3">
+                            <input type="search" id="uaSearch" placeholder="Rechercher (ménage, village, réponse…)"
+                                   oninput="uaFilter()"
+                                   class="border border-gray-200 rounded-lg px-3 py-1.5 text-sm w-72 focus:outline-none focus:ring-2 focus:ring-red-200">
+                            <select id="uaFilterBras" onchange="uaFilter()" class="border border-gray-200 rounded-lg px-2 py-1.5 text-sm">
+                                <option value="">Tous les bras</option>
+                                @foreach ($uaRows->pluck('bras')->unique()->sort() as $b)<option>{{ $b }}</option>@endforeach
+                            </select>
+                            <select id="uaFilterVillage" onchange="uaFilter()" class="border border-gray-200 rounded-lg px-2 py-1.5 text-sm">
+                                <option value="">Tous les villages</option>
+                                @foreach ($uaRows->pluck('village')->unique()->sort() as $v)<option>{{ $v }}</option>@endforeach
+                            </select>
+                            <button type="button" onclick="uaExportCsv()"
+                                    class="ml-auto inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold border border-gray-200 rounded-lg bg-white hover:border-red-600 hover:text-red-700">
+                                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+                                CSV
+                            </button>
+                        </div>
                         <div class="overflow-x-auto">
                             <table class="w-full text-sm" id="fwTable-ua">
                                 <thead>
@@ -491,69 +509,15 @@
                                         <th class="py-2.5 px-3 text-center">Facile</th>
                                     </tr>
                                 </thead>
-                                <tbody class="divide-y divide-gray-50">
-                                    @forelse ($uaRows as $row)
-                                        <tr class="hov-row transition-colors">
-                                            <td class="py-2.5 px-3 font-mono text-xs text-gray-500">{{ $row['id'] }}</td>
-                                            <td class="py-2.5 px-3">
-                                                @if ($row['bras'] === 'PERMANET DUAL')
-                                                    <span class="text-xs badge-red px-2 py-0.5 rounded-full font-semibold">PERMANET DUAL</span>
-                                                @elseif ($row['bras'] === 'INTERCEPTOR G2')
-                                                    <span class="text-xs badge-gray px-2 py-0.5 rounded-full font-semibold">INTERCEPTOR G2</span>
-                                                @else
-                                                    <span class="text-gray-400 text-xs">{{ $row['bras'] }}</span>
-                                                @endif
-                                            </td>
-                                            <td class="py-2.5 px-3">
-                                                <span class="text-xs px-2 py-0.5 rounded-full font-medium
-                                                    {{ $row['cohort'] === 'Cohorte A' ? 'badge-amb' : 'badge-slt' }}">
-                                                    {{ $row['cohort'] }}
-                                                </span>
-                                            </td>
-                                            <td class="py-2.5 px-3 text-xs text-gray-600">{{ $row['village'] }}</td>
-                                            <td class="py-2.5 px-3 text-xs text-gray-500">{{ $row['cluster'] }}</td>
-                                            <td class="py-2.5 px-3 text-center">
-                                                <span class="text-xs {{ $row['net_like']==='Oui'?'badge-ok':'badge-no' }} px-2 py-0.5 rounded-full font-semibold">
-                                                    {{ $row['net_like'] }}
-                                                </span>
-                                            </td>
-                                            <td class="py-2.5 px-3 text-xs">
-                                                @php
-                                                    $satClass = match($row['satisfaction']) {
-                                                        'Très satisfait' => 'badge-ok',
-                                                        'Satisfait'      => 'bg-blue-50 text-blue-700',
-                                                        'Insatisfait'    => 'badge-amb',
-                                                        'Très insatisfait'=> 'badge-no',
-                                                        default          => 'badge-gray',
-                                                    };
-                                                @endphp
-                                                <span class="text-xs {{ $satClass }} px-2 py-0.5 rounded-full font-medium">
-                                                    {{ $row['satisfaction'] }}
-                                                </span>
-                                            </td>
-                                            <td class="py-2.5 px-3 text-center">
-                                                <span class="text-xs {{ $row['continue_use']==='Oui'?'badge-ok':'badge-no' }} px-2 py-0.5 rounded-full font-semibold">
-                                                    {{ $row['continue_use'] }}
-                                                </span>
-                                            </td>
-                                            <td class="py-2.5 px-3 text-center">
-                                                <span class="text-xs {{ $row['recommend']==='Oui'?'badge-ok':'badge-no' }} px-2 py-0.5 rounded-full font-semibold">
-                                                    {{ $row['recommend'] }}
-                                                </span>
-                                            </td>
-                                            <td class="py-2.5 px-3 text-center">
-                                                <span class="text-xs {{ $row['easy_use']==='Oui'?'badge-ok':'badge-no' }} px-2 py-0.5 rounded-full font-semibold">
-                                                    {{ $row['easy_use'] }}
-                                                </span>
-                                            </td>
-                                        </tr>
-                                    @empty
-                                        <tr><td colspan="10" class="py-8 text-center text-gray-400 italic">Aucune donnée</td></tr>
-                                    @endforelse
-                                </tbody>
+                                <tbody class="divide-y divide-gray-50"></tbody>
                             </table>
                         </div>
                     </div>
+                    {{-- Lignes en JSON compact, rendues page par page (évite ~1 700 lignes dans le DOM) --}}
+                    <script type="application/json" id="uaRowsData">{!! json_encode($uaRows->map(fn($r) => [
+                        $r['id'], $r['bras'], $r['cohort'], $r['village'], $r['cluster'],
+                        $r['net_like'], $r['satisfaction'], $r['continue_use'], $r['recommend'], $r['easy_use'],
+                    ])->sortBy(0)->values(), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) !!}</script>
                 </details>
             </div>
 
@@ -608,23 +572,44 @@
             });
         })();
         @endif
-        // ── DataTable UA ──
-        if ($.fn && $.fn.DataTable && !$.fn.DataTable.isDataTable('#fwTable-ua')) {
-            $('#fwTable-ua').DataTable({
-                layout: { topStart: 'buttons', topEnd: 'search', bottomStart: 'info', bottomEnd: 'paging' },
-                buttons: [
-                    { extend: 'csv',   text: '<svg class="w-3.5 h-3.5 inline mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>CSV',   className: 'dt-export-btn', title: 'UA-Acceptabilite', exportOptions: { columns: ':visible' } },
-                    { extend: 'excel', text: '<svg class="w-3.5 h-3.5 inline mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>Excel', className: 'dt-export-btn', title: 'UA-Acceptabilite', exportOptions: { columns: ':visible' } },
-                    { extend: 'pdf',   text: '<svg class="w-3.5 h-3.5 inline mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>PDF',   className: 'dt-export-btn', title: 'UA — Acceptabilité ENDURE-Net', orientation: 'landscape', exportOptions: { columns: ':visible' } },
-                ],
-                pageLength: 25,
-                lengthMenu: [[10, 25, 50, 100, -1], [10, 25, 50, 100, 'Tout']],
-                language: {
-                    url: 'https://cdn.datatables.net/plug-ins/2.0.8/i18n/fr-FR.json',
-                },
-                order: [[0, 'asc']],
+        // ── Tableau UA paginé : [id, bras, cohorte, village, grappe, aime, satisfaction, continuer, recommande, facile]
+        (function(){
+            const esc = window.escHtml;
+            const rows = window.readJsonData('uaRowsData');
+            rows.forEach(r => r._s = r.join(' ').toLowerCase());
+            const yn = v => '<span class="text-xs ' + (v === 'Oui' ? 'badge-ok' : 'badge-no') + ' px-2 py-0.5 rounded-full font-semibold">' + esc(v) + '</span>';
+            const brasBadge = b => b === 'PERMANET DUAL'
+                ? '<span class="text-xs badge-red px-2 py-0.5 rounded-full font-semibold">PERMANET DUAL</span>'
+                : b === 'INTERCEPTOR G2'
+                    ? '<span class="text-xs badge-gray px-2 py-0.5 rounded-full font-semibold">INTERCEPTOR G2</span>'
+                    : '<span class="text-gray-400 text-xs">' + esc(b) + '</span>';
+            const SAT = { 'Très satisfait': 'badge-ok', 'Satisfait': 'bg-blue-50 text-blue-700', 'Insatisfait': 'badge-amb', 'Très insatisfait': 'badge-no' };
+            const table = window.makePagedTable({
+                table: 'fwTable-ua', data: rows, colspan: 10, size: 25, countId: 'uaCount', unit: '',
+                row: r => '<tr class="hov-row transition-colors">' +
+                    '<td class="py-2.5 px-3 font-mono text-xs text-gray-500">' + esc(r[0]) + '</td>' +
+                    '<td class="py-2.5 px-3">' + brasBadge(r[1]) + '</td>' +
+                    '<td class="py-2.5 px-3"><span class="text-xs px-2 py-0.5 rounded-full font-medium ' + (r[2] === 'Cohorte A' ? 'badge-amb' : 'badge-slt') + '">' + esc(r[2]) + '</span></td>' +
+                    '<td class="py-2.5 px-3 text-xs text-gray-600">' + esc(r[3]) + '</td>' +
+                    '<td class="py-2.5 px-3 text-xs text-gray-500">' + esc(r[4]) + '</td>' +
+                    '<td class="py-2.5 px-3 text-center">' + yn(r[5]) + '</td>' +
+                    '<td class="py-2.5 px-3 text-xs"><span class="text-xs ' + (SAT[r[6]] || 'badge-gray') + ' px-2 py-0.5 rounded-full font-medium">' + esc(r[6]) + '</span></td>' +
+                    '<td class="py-2.5 px-3 text-center">' + yn(r[7]) + '</td>' +
+                    '<td class="py-2.5 px-3 text-center">' + yn(r[8]) + '</td>' +
+                    '<td class="py-2.5 px-3 text-center">' + yn(r[9]) + '</td></tr>',
             });
-        }
+            const val = id => (document.getElementById(id) || {}).value || '';
+            window.uaFilter = function () {
+                const q = val('uaSearch').toLowerCase(), bras = val('uaFilterBras'), village = val('uaFilterVillage');
+                table && table.filter(r => (!q || r._s.includes(q)) && (!bras || r[1] === bras) && (!village || r[3] === village));
+            };
+            window.uaExportCsv = function () {
+                if (!table) return;
+                window.downloadCsv('UA-Acceptabilite.csv',
+                    ['ID Ménage', 'Bras', 'Cohorte', 'Village', 'Grappe', 'Aime', 'Satisfaction', 'Continuer', 'Recommande', 'Facile'],
+                    table.rows());
+            };
+        })();
     })();
     </script>
 

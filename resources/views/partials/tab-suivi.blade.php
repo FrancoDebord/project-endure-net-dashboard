@@ -42,11 +42,11 @@
                             <th class="py-2.5 px-3 text-center">Ménages attendus</th>
                             <th class="py-2.5 px-3 text-center">Visités</th>
                             <th class="py-2.5 px-3 text-center">Complets</th>
-                            <th class="py-2.5 px-3 text-center">Moustiq. prélevées (Form 10)</th>
+                            <th class="py-2.5 px-3 text-center">Fiches Form 10</th>
                             <th class="py-2.5 px-3 text-center">Vérifiées étude</th>
                             <th class="py-2.5 px-3 text-center">Remplacées</th>
                             <th class="py-2.5 px-3 text-center">Utilisées nuit dern.</th>
-                            <th class="py-2.5 px-3 text-center">Cumul prélevées</th>
+                            <th class="py-2.5 px-3 text-center">Cumul retirées</th>
                             <th class="py-2.5 px-3 text-center">Alertes</th>
                         </tr>
                     </thead>
@@ -60,7 +60,7 @@
                             <td class="py-2.5 px-3 text-center font-semibold text-green-700">{{ $s['hhDone'] }}</td>
                             <td class="py-2.5 px-3 text-center">{{ $n['assessed'] }}</td>
                             <td class="py-2.5 px-3 text-center">{{ $n['verified'] }} <span class="text-xs text-gray-400">({{ $pctB($n['verified'], $n['assessed']) }}%)</span></td>
-                            <td class="py-2.5 px-3 text-center">{{ $n['replaced'] }} <span class="text-xs text-gray-400">({{ $pctB($n['replaced'], $n['verified']) }}%)</span></td>
+                            <td class="py-2.5 px-3 text-center">{{ $n['replaced'] }} <span class="text-xs text-gray-400">({{ $pctB($n['replaced'], $n['withdrawn']) }}%)</span></td>
                             <td class="py-2.5 px-3 text-center">{{ $n['usedLastNight'] }} <span class="text-xs text-gray-400">({{ $pctB($n['usedLastNight'], $n['verified']) }}%)</span></td>
                             <td class="py-2.5 px-3 text-center">{{ $tp['cumulativeWithdrawn'] }}</td>
                             <td class="py-2.5 px-3 text-center">
@@ -77,7 +77,7 @@
             </div>
             <p class="px-5 py-2 text-[11px] text-gray-400 italic border-t border-gray-50">
                 « Vérifiées étude » = Q01 Oui (moustiquaire reçue dans l'étude et de la bonne marque).
-                « Remplacées » = code de la moustiquaire de remplacement saisi. « Cumul » = codes distincts prélevés depuis le premier suivi.
+                « Remplacées » = moustiquaires retirées avec le code de la moustiquaire de remplacement saisi. « Cumul » = codes distincts retirés depuis le premier suivi.
             </p>
         </section>
 

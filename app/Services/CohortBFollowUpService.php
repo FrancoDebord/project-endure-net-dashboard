@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Cache;
  */
 class CohortBFollowUpService
 {
-    public const COMPUTED_CACHE_KEY = 'cohortB.followup.computed';
+    public const COMPUTED_CACHE_KEY = 'cohortB.followup.computed.v5';
 
     /** Code de cb_followup_event par suivi */
     public const FU_B_CODES  = ['suivi6' => '1', 'suivi12' => '2', 'suivi18' => '3', 'suivi24' => '4', 'suivi36' => '5'];
@@ -100,10 +100,45 @@ class CohortBFollowUpService
         return $out;
     }
 
+    /** Code de la moustiquaire de l'étude (saisie manuelle ; scan des anciennes versions) */
+    public static function netCode(array $r): string
+    {
+        return self::norm(($r['itn_unique_id_saisi'] ?? '') ?: ($r['itn_unique_id_scan'] ?? ''));
+    }
+
+    /** Code de la moustiquaire de remplacement (fb_code_bednet_replaced ; champs des anciennes versions) */
+    public static function replCode(array $r): string
+    {
+        return self::norm(($r['fb_code_bednet_replaced'] ?? '') ?: (($r['itn_unique_id_scan_2'] ?? '') ?: ($r['itn_unique_id_saisi_2'] ?? '')));
+    }
+
+    /** Moustiquaire vue (Q00) ; fiches antérieures à la question : vue si la suite est remplie */
+    public static function isSeen(array $r): ?bool
+    {
+        $q = $r['fub_bednet_seen'] ?? '';
+        if ($q !== '') return $q === '1';
+        return (($r['itn_study_verified'] ?? '') !== '' || self::replCode($r) !== '') ? true : null;
+    }
+
+    /** Moustiquaire retirée ; fiches antérieures à la question : retirée si un code de remplacement est saisi */
+    public static function isWithdrawn(array $r): bool
+    {
+        // Moustiquaire non vue (Q00 fub_bednet_seen = Non) : jamais retirée, même si un code de remplacement
+        // résiduel est resté saisi (champ masqué par la logique de branchement REDCap)
+        if (($r['fub_bednet_seen'] ?? '') === '0') return false;
+        $q = $r['fub_bednet_withdrawn'] ?? '';
+        if ($q !== '') return $q === '1' && self::isSeen($r) === true;
+        return self::replCode($r) !== '';
+    }
+
+    private const NOTDONE_10A = [
+        '1' => 'Ménage absent', '2' => 'Ménage a refusé', '3' => 'Ménage a déménagé', '99' => 'Autre',
+    ];
+
     /** Lignes Form 10 : instances répétées, ou ligne non répétée lorsque le formulaire n'est pas répétable à cet événement */
     private static function form10Rows(array $raw): Collection
     {
-        $filled = fn(array $r) => collect(['fw_cb_date_visit', 'itn_study_verified', 'itn_unique_id_scan', 'itn_unique_id_saisi', 'cb_followup_event'])
+        $filled = fn(array $r) => collect(['fw_cb_date_visit', 'itn_study_verified', 'itn_unique_id_scan', 'itn_unique_id_saisi', 'fub_bednet_seen', 'cb_followup_event'])
             ->contains(fn($f) => ($r[$f] ?? '') !== '');
 
         return collect($raw)->filter(fn($r) => ($r['household_id'] ?? '') !== '' && (
@@ -123,7 +158,11 @@ class CohortBFollowUpService
             'assessed'      => $f10->count(),
             'verified'      => $verified->count(),
             'notVerified'   => $f10->where('itn_study_verified', '0')->count(),
-            'replaced'      => $f10->filter(fn($r) => trim(($r['itn_unique_id_scan_2'] ?? '') . ($r['itn_unique_id_saisi_2'] ?? '')) !== '')->count(),
+            'seen'          => $f10->filter(fn($r) => self::isSeen($r) === true)->count(),
+            'notSeen'       => $f10->filter(fn($r) => self::isSeen($r) === false)->count(),
+            'withdrawn'     => $f10->filter(fn($r) => self::isWithdrawn($r))->count(),
+            'notWithdrawn'  => $f10->filter(fn($r) => ($r['fub_bednet_withdrawn'] ?? '') === '0')->count(),
+            'replaced'      => $f10->filter(fn($r) => self::isWithdrawn($r) && self::replCode($r) !== '')->count(),
             'hanging'       => $verified->whereIn('itn_found_location', ['1', '2'])->count(),
             'usedLastNight' => $verified->where('itn_used_last_night', '1')->count(),
             'everyNight'    => $verified->where('itn_use_lastweek', '1')->count(),
@@ -144,6 +183,9 @@ class CohortBFollowUpService
         $label        = self::FU_B_LABELS[$key];
         $f10All  = self::form10Rows($raw);
         $f10ByHh = $f10All->groupBy('household_id');
+        // Form 10a (Avant retrait, non répétable) : suivi possible ? (fub_done)
+        $f10aByHh = collect($raw)->filter(fn($r) => ($r['household_id'] ?? '') !== ''
+            && ($r['redcap_repeat_instrument'] ?? '') === '' && ($r['fub_done'] ?? '') !== '')->keyBy('household_id');
         $alerts  = [];
 
         foreach ($f10ByHh->keys()->reject(fn($id) => $cohortB->has($id)) as $id) {
@@ -151,13 +193,16 @@ class CohortBFollowUpService
         }
 
         $newlyWithdrawn = [];
-        $hhRows = $cohortB->map(function ($hh, $id) use ($f10ByHh, $expectedCode, $withdrawn, &$newlyWithdrawn, &$alerts) {
+        $hhRows = $cohortB->map(function ($hh, $id) use ($f10ByHh, $f10aByHh, $expectedCode, $withdrawn, &$newlyWithdrawn, &$alerts) {
             $f10      = $f10ByHh->get($id, collect());
+            $a        = $f10aByHh->get($id, []);
             $baseline = collect($hh['netCodes'])->map(fn($c) => self::norm($c))->filter()->values();
             $expected = count($hh['netCodes']);
-            $codes    = $f10->map(fn($r) => self::norm(($r['itn_unique_id_scan'] ?? '') ?: ($r['itn_unique_id_saisi'] ?? '')));
+            $codes    = $f10->map(fn($r) => self::netCode($r));
 
-            $status = $f10->isEmpty() ? 'non_visite' : ($f10->count() < $expected ? 'en_cours' : 'realise');
+            $status = $f10->isEmpty()
+                ? (($a['fub_done'] ?? '') === '0' ? 'non_realise' : 'non_visite')
+                : ($f10->count() < $expected ? 'en_cours' : 'realise');
 
             // Contrôles de cohérence
             $badEvt = $f10->filter(fn($r) => ($r['cb_followup_event'] ?? '') !== '' && $r['cb_followup_event'] !== $expectedCode)->count();
@@ -167,14 +212,17 @@ class CohortBFollowUpService
             $unknown = $codes->filter()->reject(fn($c) => $baseline->contains($c));
             if ($unknown->isNotEmpty()) $alerts[] = ['type' => 'warning', 'hh' => $id, 'msg' => 'Code absent des moustiquaires distribuées au ménage : ' . $unknown->implode(', ')];
             foreach ($codes->filter() as $c) {
-                if (isset($withdrawn[$c])) $alerts[] = ['type' => 'critical', 'hh' => $id, 'msg' => "Moustiquaire {$c} déjà prélevée au suivi {$withdrawn[$c]}"];
-                $newlyWithdrawn[$c] = true;
+                if (isset($withdrawn[$c])) $alerts[] = ['type' => 'critical', 'hh' => $id, 'msg' => "Moustiquaire {$c} déjà retirée au suivi {$withdrawn[$c]}"];
             }
-            $noCode = $f10->filter(fn($r) => trim(($r['itn_unique_id_scan'] ?? '') . ($r['itn_unique_id_saisi'] ?? '')) === '')->count();
+            foreach ($f10->filter(fn($r) => self::isWithdrawn($r)) as $r) {
+                if (($c = self::netCode($r)) !== '') $newlyWithdrawn[$c] = true;
+            }
+            $noCode = $f10->filter(fn($r) => self::netCode($r) === '')->count();
             if ($noCode) $alerts[] = ['type' => 'warning', 'hh' => $id, 'msg' => "{$noCode} Form 10 sans code de moustiquaire"];
-            $noRepl = $f10->filter(fn($r) => ($r['itn_study_verified'] ?? '') === '1'
-                && trim(($r['itn_unique_id_scan_2'] ?? '') . ($r['itn_unique_id_saisi_2'] ?? '')) === '')->count();
-            if ($noRepl) $alerts[] = ['type' => 'warning', 'hh' => $id, 'msg' => "{$noRepl} moustiquaire(s) prélevée(s) sans code de remplacement"];
+            $noRepl = $f10->filter(fn($r) => self::isWithdrawn($r) && self::replCode($r) === '')->count();
+            if ($noRepl) $alerts[] = ['type' => 'warning', 'hh' => $id, 'msg' => "{$noRepl} moustiquaire(s) retirée(s) sans code de remplacement"];
+            if ($f10->isNotEmpty() && empty($a)) $alerts[] = ['type' => 'warning', 'hh' => $id, 'msg' => 'Form 10 saisi sans Formulaire Avant retrait (Form 10a)'];
+            if ($f10->isNotEmpty() && ($a['fub_done'] ?? '') === '0') $alerts[] = ['type' => 'warning', 'hh' => $id, 'msg' => 'Form 10a : retrait impossible (Q03 = Non) mais Form 10 saisis'];
 
             $missing = [];
             if ($status === 'en_cours') $missing[] = ($expected - $f10->count()) . ' moustiq. restante(s)';
@@ -188,6 +236,9 @@ class CohortBFollowUpService
                 'netsExpected' => $expected,
                 'f10Count'     => $f10->count(),
                 'netsVerified' => $f10->where('itn_study_verified', '1')->count(),
+                'netsWithdrawn'=> $f10->filter(fn($r) => self::isWithdrawn($r))->count(),
+                'notDoneReason'=> ($a['fub_done'] ?? '') === '0' ? (self::NOTDONE_10A[$a['fub_notdone_reason'] ?? ''] ?? '') : '',
+                'form10a'      => !empty($a),
             ];
         })->values();
 
@@ -200,6 +251,7 @@ class CohortBFollowUpService
             'hhVisited'    => $hhs->where('status', '!=', 'non_visite')->count(),
             'hhDone'       => $hhs->where('status', 'realise')->count(),
             'hhPartial'    => $hhs->where('status', 'en_cours')->count(),
+            'hhNotDone'    => $hhs->where('status', 'non_realise')->count(),
             'netsExpected' => $hhs->sum('netsExpected'),
             'nets'         => $this->netStats($f10),
         ];
@@ -213,10 +265,11 @@ class CohortBFollowUpService
 
         $netRows = $f10B->map(function ($r) use ($cohortB) {
             $hh   = $cohortB->get($r['household_id'], []);
-            $code = self::norm(($r['itn_unique_id_scan'] ?? '') ?: ($r['itn_unique_id_saisi'] ?? ''));
+            $code = self::netCode($r);
             return [
                 'hh'       => $r['household_id'],
                 'bras'     => $hh['bras'] ?? '—',
+                'brasKey'  => $hh['brasKey'] ?? '',
                 'code'     => $code,
                 'known'    => $code !== '' && collect($hh['netCodes'] ?? [])->map(fn($c) => self::norm($c))->contains($code),
                 'date'     => $r['fw_cb_date_visit'] ?? '',
@@ -226,17 +279,20 @@ class CohortBFollowUpService
                 'used'     => $r['itn_used_last_night'] ?? '',
                 'use7'     => self::USE_7N[$r['itn_use_lastweek'] ?? ''] ?? '',
                 'washed'   => $r['fwb_itn_ever_washed'] ?? '',
-                'replacement' => self::norm(($r['itn_unique_id_scan_2'] ?? '') ?: ($r['itn_unique_id_saisi_2'] ?? '')),
+                'seen'     => self::isSeen($r),
+                'withdrawn'=> self::isWithdrawn($r),
+                'replacement' => self::replCode($r),
             ];
         })->sortBy(fn($r) => [$r['hh'], $r['code']])->values()->all();
 
         $statusById = $hhRows->mapWithKeys(fn($h) => [$h['id'] => [
             'status' => $h['status'], 'date' => $h['date'], 'agent' => $h['agent'], 'missing' => $h['missing'],
-            'notDoneReason' => '', 'moved' => false,
+            'notDoneReason' => $h['notDoneReason'], 'moved' => false,
             'netsAssessed' => $h['f10Count'], 'netsPresent' => $h['netsVerified'], 'netsExpected' => $h['netsExpected'],
+            'netsWithdrawn' => $h['netsWithdrawn'],   // moustiquaires réellement retirées (fub_bednet_withdrawn)
         ]])->all();
 
-        $order = ['en_cours' => 0, 'realise' => 1];
+        $order = ['non_realise' => 0, 'en_cours' => 1, 'realise' => 2];
         $households = $hhRows->where('status', '!=', 'non_visite')
             ->map(fn($h) => collect($h)->except(['netCodes', 'address'])->all())
             ->sortBy(fn($h) => [$order[$h['status']], $h['village'], $h['id']])->values()->all();

@@ -121,7 +121,7 @@
     {{-- ── FILTERS ── --}}
     <section class="card p-5 no-print">
         <p class="text-xs font-bold uppercase tracking-widest text-gray-500 mb-4">Filtres</p>
-        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
 
             {{-- Recherche libre --}}
             <div class="lg:col-span-2">
@@ -196,6 +196,29 @@
                             <span class="text-sm text-gray-700">{{ $t }}</span>
                         </label>
                         @endforeach
+                    </div>
+                </div>
+            </div>
+
+            {{-- DAG --}}
+            <div>
+                <label class="text-xs text-gray-400 block mb-1">DAG</label>
+                <div class="ms-wrap relative" id="ms-dag">
+                    <button type="button" onclick="toggleMs('dag',event)"
+                            class="w-full px-3 py-1.5 text-sm border border-gray-200 rounded-lg bg-white text-left flex items-center justify-between gap-1 focus:outline-none focus:ring-2"
+                            style="--tw-ring-color:var(--red)">
+                        <span id="ms-dag-lbl" class="text-gray-400 truncate text-xs">Tous</span>
+                        <svg class="w-3 h-3 text-gray-400 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                    </button>
+                    <div id="ms-dag-dd" class="ms-dd hidden absolute z-50 left-0 right-0 mt-1 bg-white border border-gray-200 rounded-lg shadow-lg max-h-56 overflow-y-auto">
+                        @forelse ($filterDags as $g)
+                        <label class="flex items-center gap-2.5 px-3 py-2 hover:bg-gray-50 cursor-pointer">
+                            <input type="checkbox" value="{{ $g }}" class="ms-cb-dag rounded" onchange="onMsChange('dag')">
+                            <span class="text-sm text-gray-700">{{ $g }}</span>
+                        </label>
+                        @empty
+                        <p class="px-3 py-2 text-xs text-gray-400 italic">Aucun DAG</p>
+                        @endforelse
                     </div>
                 </div>
             </div>
@@ -340,8 +363,9 @@
                         data-form="{{ $q['form_label'] }}"
                         data-tablet="{{ $q['tablet'] }}"
                         data-initials="{{ $q['initials'] }}"
+                        data-dag="{{ $q['dag'] ?? '' }}"
                         data-hh="{{ $q['household_id'] }}"
-                        data-search="{{ strtolower($q['code'] . ' ' . $q['title'] . ' ' . $q['household_id'] . ' ' . $q['field'] . ' ' . $q['value']) }}"
+                        data-search="{{ strtolower($q['code'] . ' ' . $q['title'] . ' ' . $q['household_id'] . ' ' . $q['field'] . ' ' . $q['value'] . ' ' . ($q['dag'] ?? '')) }}"
                         onclick="toggleDetail({{ $idx }})">
                         <td class="py-2.5 px-3 no-print" onclick="event.stopPropagation()">
                             <input type="checkbox" class="query-cb rounded border-gray-300 cursor-pointer accent-red-700"
@@ -444,7 +468,7 @@ function setAllCodes(checked) {
 const MS_LABELS = {
     severity: { critical: 'Critique', warning: 'Avertissement', info: 'Informatif' },
 };
-const MS_EMPTY = { severity: 'Toutes', form: 'Tous', tablet: 'Toutes', initials: 'Toutes' };
+const MS_EMPTY = { severity: 'Toutes', form: 'Tous', tablet: 'Toutes', dag: 'Tous', initials: 'Toutes' };
 
 function getMsValues(key) {
     return [...document.querySelectorAll(`.ms-cb-${key}:checked`)].map(cb => cb.value);
@@ -524,7 +548,7 @@ function downloadPdf() {
     const hh     = document.getElementById('f-hh').value;
     if (search) params.set('search', search);
     if (hh)     params.set('hh', hh);
-    ['severity', 'form', 'tablet', 'initials'].forEach(key => {
+    ['severity', 'form', 'tablet', 'dag', 'initials'].forEach(key => {
         getMsValues(key).forEach(v => params.append(key + '[]', v));
     });
 
@@ -558,6 +582,7 @@ function filterQueries() {
     const form         = getMsValues('form');
     const tablet       = getMsValues('tablet');
     const initials     = getMsValues('initials');
+    const dag          = getMsValues('dag');
     const excludedCodes = getExcludedCodes();
 
     let visible = 0;
@@ -569,6 +594,7 @@ function filterQueries() {
             (!form.length          || form.includes(row.dataset.form)) &&
             (!tablet.length        || tablet.includes(row.dataset.tablet)) &&
             (!initials.length      || initials.includes(row.dataset.initials)) &&
+            (!dag.length           || dag.includes(row.dataset.dag)) &&
             (!excludedCodes.length || !excludedCodes.includes(row.dataset.code));
 
         row.classList.toggle('hidden-row', !show);
@@ -588,9 +614,9 @@ function filterQueries() {
 
 function resetFilters() {
     ['f-search', 'f-hh'].forEach(id => document.getElementById(id).value = '');
-    document.querySelectorAll('.ms-cb-severity, .ms-cb-form, .ms-cb-tablet, .ms-cb-initials')
+    document.querySelectorAll('.ms-cb-severity, .ms-cb-form, .ms-cb-tablet, .ms-cb-dag, .ms-cb-initials')
         .forEach(cb => cb.checked = false);
-    ['severity', 'form', 'tablet', 'initials'].forEach(key => {
+    ['severity', 'form', 'tablet', 'dag', 'initials'].forEach(key => {
         const lbl = document.getElementById(`ms-${key}-lbl`);
         lbl.textContent = MS_EMPTY[key] || 'Tous';
         lbl.classList.add('text-gray-400');

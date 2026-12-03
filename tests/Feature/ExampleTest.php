@@ -2,18 +2,26 @@
 
 namespace Tests\Feature;
 
-// use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class ExampleTest extends TestCase
 {
-    /**
-     * A basic test example.
-     */
-    public function test_the_application_returns_a_successful_response(): void
+    /** Le dashboard est protégé : un visiteur non connecté est renvoyé vers la page de connexion */
+    public function test_guest_is_redirected_to_login(): void
     {
-        $response = $this->get('/');
+        $this->get('/')->assertRedirect(route('login'));
+    }
 
-        $response->assertStatus(200);
+    public function test_login_page_is_available(): void
+    {
+        $this->get('/login')->assertOk();
+    }
+
+    /** Les pages internes ne sont jamais servies sans connexion */
+    public function test_internal_pages_require_authentication(): void
+    {
+        foreach (['/cohorte-b/selection', '/accumulation-mii'] as $url) {
+            $this->get($url)->assertRedirect(route('login'));
+        }
     }
 }

@@ -372,68 +372,23 @@
         </div>
 
         @if ($secKey === 'observation' && count($data['photos']))
-            <h3 class="text-xs font-bold text-gray-500 uppercase tracking-wider mt-6 mb-2">Photos reçues</h3>
-            <div class="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-3">
-                @foreach ($data['photos'] as $ph)
-                    <div class="border rounded-lg overflow-hidden text-[11px]">
-                        @if ($ph['available'])
-                            <a href="{{ route('accumulation.photo', [$ph['subId'], $ph['field']]) }}" target="_blank">
-                                <img src="{{ route('accumulation.photo', [$ph['subId'], $ph['field']]) }}" loading="lazy" alt="{{ $ph['label'] }} {{ $ph['hh'] }}" class="w-full h-32 object-cover bg-gray-100">
-                            </a>
-                        @else
-                            <div class="h-32 flex items-center justify-center bg-gray-50 text-gray-400 text-center px-2">Fichier non reçu</div>
-                        @endif
-                        <div class="p-1.5"><b class="font-mono">{{ $ph['hh'] }}</b><br><span class="text-gray-500">{{ $ph['label'] }} · {{ $ph['date'] }}</span></div>
-                    </div>
-                @endforeach
-            </div>
+            <p class="text-xs text-gray-500 mt-5"><a href="#photos" class="text-blue-700 underline">Voir les {{ count($data['photos']) }} photos</a> en bas de page.</p>
         @endif
     </section>
     @endforeach
+
+    {{-- Après tous les résultats des questions fermées : analyse thématique, puis photos --}}
+    @if ($nInterviews > 0)
+        @include('partials.accum-themes', ['themes' => $themes, 'compare' => $compare, 'seriesOrder' => $seriesOrder, 'pct' => $pct])
+    @endif
+    @if (count($data['photos']))
+        @include('partials.accum-photos', ['photos' => $data['photos']])
+    @endif
 @endif
 
 {{-- ════════════════════════════ RÉPONSES OUVERTES ════════════════════════════ --}}
 @if ($tab === 'ouvertes')
-    <section class="card p-4 flex flex-wrap items-center gap-3">
-        <input type="search" id="openFilter" placeholder="Rechercher dans les réponses ou un ID ménage…" class="sel w-80" oninput="filterOpen()">
-        <select id="openBras" class="sel" onchange="filterOpen()">
-            <option value="">Tous les bras</option><option>PermaNet Dual</option><option>Interceptor G2</option>
-        </select>
-        <select id="openCoh" class="sel" onchange="filterOpen()">
-            <option value="">Toutes les cohortes</option><option>Cohorte A</option><option>Cohorte B</option>
-        </select>
-    </section>
-    @forelse ($data['openAnswers'] as $oa)
-        <section class="card p-5 open-block">
-            <p class="text-[11px] uppercase tracking-wider text-gray-400">{{ $oa['section'] }} · {{ $oa['name'] }}</p>
-            <h2 class="text-sm font-bold text-gray-800 mb-3">{{ $oa['label'] }} <span class="text-gray-400 font-normal">({{ count($oa['answers']) }})</span></h2>
-            <div class="space-y-2">
-                @foreach ($oa['answers'] as $a)
-                    <div class="open-item border-l-4 pl-3 py-1" style="border-color:{{ $a['bras'] === 'PermaNet Dual' ? 'var(--series-1)' : 'var(--series-2)' }}"
-                         data-bras="{{ $a['bras'] }}" data-coh="{{ $a['cohorte'] }}" data-text="{{ mb_strtolower($a['text'] . ' ' . $a['hh']) }}">
-                        <p class="text-sm text-gray-800 whitespace-pre-line">{{ $a['text'] }}</p>
-                        <p class="text-[11px] text-gray-400"><span class="font-mono">{{ $a['hh'] }}</span> · {{ $a['bras'] }} · {{ $a['cohorte'] }} · {{ $a['date'] }} · {{ $a['binome'] }}</p>
-                    </div>
-                @endforeach
-            </div>
-        </section>
-    @empty
-        <div class="card p-8 text-center text-gray-400">Aucune réponse ouverte pour le moment.</div>
-    @endforelse
-    <script>
-        function filterOpen() {
-            const q = document.getElementById('openFilter').value.trim().toLowerCase();
-            const b = document.getElementById('openBras').value, c = document.getElementById('openCoh').value;
-            document.querySelectorAll('.open-block').forEach(block => {
-                let shown = 0;
-                block.querySelectorAll('.open-item').forEach(el => {
-                    const ok = (!q || el.dataset.text.includes(q)) && (!b || el.dataset.bras === b) && (!c || el.dataset.coh === c);
-                    el.style.display = ok ? '' : 'none'; if (ok) shown++;
-                });
-                block.style.display = shown ? '' : 'none';
-            });
-        }
-    </script>
+    @include('partials.accum-open', ['openAnswers' => $data['openAnswers']])
 @endif
 
 {{-- ════════════════════════════ QUERIES ════════════════════════════ --}}

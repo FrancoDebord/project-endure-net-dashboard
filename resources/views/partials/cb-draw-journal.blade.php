@@ -20,7 +20,7 @@
         <tbody>
         @foreach ($draws as $d)
             <tr class="{{ $d['resetAt'] ? 'row-released' : '' }}">
-                <td>{{ $d['batch'] === 1 ? 'Tirage initial' : 'Complément ' . ($d['batch'] - 1) }}</td>
+                <td>{!! $d['replaces'] ? 'Remplacement de <span class="font-mono">' . e($d['replaces']) . '</span>' : e($d['label']) !!}@if ($d['criteria'])<br><span class="text-[10px] text-gray-500">{{ $d['criteria']['cluster'] }} · {{ $d['criteria']['nets'] }} moustiq. · {{ $d['criteria']['count'] }} mén.</span>@endif</td>
                 <td>{{ $d['date']?->format('d/m/Y H:i') }}</td>
                 <td>{{ $d['user'] }}</td>
                 <td class="text-center font-mono font-bold">{{ $d['seed'] }}</td>
@@ -44,6 +44,7 @@
         </tbody>
     </table>
     <p class="text-[10px] text-gray-400 mt-1">« Rejeu » : le tirage est recalculé à partir de sa graine et de la liste des ménages éligibles enregistrée au moment du tirage.
-        Les tirages annulés par une réinitialisation restent consultables pour l'audit.</p>
+        Les tirages annulés par une réinitialisation restent consultables pour l'audit.
+        Remplacement : candidats = ménages du même village et de la même grappe avec le même nombre de moustiquaires (à défaut, le plus proche) ; le premier dans l'ordre aléatoire est retenu.</p>
 </details>
 @endif

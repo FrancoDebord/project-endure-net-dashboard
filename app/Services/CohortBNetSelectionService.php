@@ -46,12 +46,13 @@ class CohortBNetSelectionService
 
         $data = $this->followUp->loadAll();
 
-        // Moustiquaires de l'étude prélevées (Form 10 vérifié), tous suivis confondus
+        // Moustiquaires de l'étude réellement retirées (Form 10 : fub_bednet_withdrawn = Oui), tous suivis confondus.
+        // Un Form 10 saisi ne signifie pas que la moustiquaire a été retirée (non vue, refus, …).
         $withdrawnCodes = [];   // hh => [code => true]
-        $withdrawnCount = [];   // hh => nb de Form 10 vérifiés
+        $withdrawnCount = [];   // hh => nb de moustiquaires retirées
         foreach ($data['timepoints'] as $tp) {
             foreach ($tp['netRows'] as $r) {
-                if (($r['verified'] ?? '') !== '1') continue;
+                if (empty($r['withdrawn'])) continue;
                 $withdrawnCount[$r['hh']] = ($withdrawnCount[$r['hh']] ?? 0) + 1;
                 if ($r['code'] !== '') $withdrawnCodes[$r['hh']][$r['code']] = true;
             }
@@ -70,13 +71,17 @@ class CohortBNetSelectionService
         return $this->context = ['households' => $households, 'timepoints' => $data['timepoints']];
     }
 
-    /** Statut du ménage au suivi donné (non_visite / en_cours / realise) et nb de moustiquaires prélevées */
+    /**
+     * Statut du ménage au suivi donné (non_visite / non_realise [Form 10a : suivi non fait] / en_cours / realise)
+     * et nb de moustiquaires réellement retirées.
+     */
     private function tpStatus(string $tp, string $id): array
     {
         $s = $this->context()['timepoints'][$tp]['statusById'][$id] ?? null;
         return [
             'status'    => $s['status'] ?? 'non_visite',
-            'withdrawn' => (int) ($s['netsPresent'] ?? 0),
+            'withdrawn' => (int) ($s['netsWithdrawn'] ?? 0),
+            'notDone'   => $s['notDoneReason'] ?? '',
             'assessed'  => (int) ($s['netsAssessed'] ?? 0),
             'date'      => $s['date'] ?? '',
             'agent'     => $s['agent'] ?? '',
@@ -275,6 +280,202 @@ class CohortBNetSelectionService
         $row->update(['released_at' => now(), 'release_reason' => $reason, 'released_by' => auth()->id()]);
     }
 
+    /**
+     * Candidats au remplacement d'un ménage : ménages éligibles du même bras, du même village et de la même
+     * grappe, jamais sélectionnés à ce suivi (un ménage déjà libéré à ce suivi l'a été pour une raison).
+     * On garde ceux qui ont le même nombre de moustiquaires disponibles ; à défaut, le nombre le plus proche.
+     * @return array{pool: array<array{id: string, cluster: string, nets: int}>, nets: int, exact: bool}
+     */
+    /**
+     * Nombre de moustiquaires à faire couvrir par un remplaçant :
+     *  - ménage non visité : toutes ses moustiquaires disponibles ;
+     *  - ménage visité (Form 10 complets, ou Form 10a « suivi non fait ») : moustiquaires attendues au tirage
+     *    non retirées (remplacement sur mesure du reste) ; 0 si tout a été retiré.
+     * 'incomplete' : Form 10 pas encore tous saisis → on attend la fin de la saisie.
+     * @return array{need: int, partial: bool, incomplete: bool}
+     */
+    private function replaceNeed(CbSelectedHousehold $row, array $st, ?array $h): array
+    {
+        if ($st['status'] === 'non_visite') {
+            $avail = $h['availableCount'] ?? $row->nets_planned;
+            return ['need' => min($row->nets_planned, $avail) ?: $row->nets_planned, 'partial' => false, 'incomplete' => false];
+        }
+        $need = max(0, $row->nets_planned - $st['withdrawn']);
+        return [
+            'need'       => $need,
+            'partial'    => $st['withdrawn'] > 0 && $need > 0,
+            'incomplete' => $st['status'] !== 'non_realise' && $st['assessed'] < $row->nets_planned,
+        ];
+    }
+
+    public function replacementCandidates(CbSelectedHousehold $row): array
+    {
+        $h = $this->context()['households']->get($row->household_id);
+        if ($h === null) {
+            throw new \RuntimeException("Ménage {$row->household_id} introuvable dans REDCap.");
+        }
+        $nets  = $this->replaceNeed($row, $this->tpStatus($row->timepoint, $row->household_id), $h)['need'];
+        $taken = CbSelectedHousehold::where('timepoint', $row->timepoint)->pluck('household_id')->flip();
+
+        $all = $this->eligiblePool($row->timepoint, $row->arm)
+            ->filter(fn($c) => $c['village'] === $h['village'] && $c['cluster'] === $h['cluster'] && !$taken->has($c['id']))
+            ->map(fn($c) => ['id' => $c['id'], 'cluster' => $c['cluster'], 'nets' => $c['availableCount']]);
+        if ($all->isEmpty()) {
+            return ['pool' => [], 'nets' => $nets, 'exact' => false];
+        }
+        $best = $all->min(fn($c) => abs($c['nets'] - $nets));
+        return [
+            'pool'  => $all->filter(fn($c) => abs($c['nets'] - $nets) === $best)->sortBy('id')->values()->all(),
+            'nets'  => $nets,
+            'exact' => $best === 0,
+        ];
+    }
+
+    /**
+     * Remplace un ménage indisponible : le libère s'il ne l'est pas encore (s'il n'a pas été visité), puis tire au hasard (graine
+     * journalisée, rejouable) un ménage du même village / même grappe / même nombre de moustiquaires.
+     * Le remplaçant prend la place du ménage remplacé dans l'ordre de visite.
+     * Un ménage visité qui n'a pas donné toutes les moustiquaires attendues (Form 10a « suivi non fait », Form 10
+     * sans retrait, ou retrait partiel) peut aussi être remplacé « sur mesure » : le remplaçant est choisi avec le
+     * nombre de moustiquaires manquantes. Le ménage visité reste « visité » (fiches REDCap conservées), non libéré.
+     * Autorisé même sur un tirage verrouillé : le remplacement est tracé (motif, auteur, graine).
+     * @return array{replacement: string, nets: int, wanted: int, exact: bool, poolSize: int, seed: int, released: bool}
+     */
+    public function replace(CbSelectedHousehold $row, string $reason, ?int $seed = null): array
+    {
+        $st      = $this->tpStatus($row->timepoint, $row->household_id);
+        $visited = $st['status'] !== 'non_visite';
+        $need    = $this->replaceNeed($row, $st, $this->context()['households']->get($row->household_id));
+        if ($visited && $need['incomplete']) {
+            throw new \RuntimeException("Ménage {$row->household_id} : {$st['assessed']} Form 10 saisi(s) sur {$row->nets_planned} moustiquaire(s) attendue(s). Attendre la fin de la saisie avant de le remplacer.");
+        }
+        if ($visited && $need['need'] === 0) {
+            throw new \RuntimeException("Le ménage {$row->household_id} a retiré toutes les moustiquaires attendues ({$st['withdrawn']}) : rien à remplacer.");
+        }
+        if ($done = CbSelectedHousehold::where('replaces_id', $row->id)->first()) {
+            throw new \RuntimeException("Le ménage {$row->household_id} a déjà été remplacé par {$done->household_id}.");
+        }
+
+        $c = $this->replacementCandidates($row);
+        if (!$c['pool']) {
+            throw new \RuntimeException("Aucun ménage disponible pour remplacer {$row->household_id} dans le même village et la même grappe"
+                . ' (ménages du bras non sélectionnés à ce suivi, sans Form 10, avec des moustiquaires non prélevées). Le ménage n\'a pas été libéré.');
+        }
+
+        $seed ??= self::newSeed();
+        // need_nets = 1 : le rejeu retient le premier ménage de l'ordre aléatoire (chaque candidat a ≥ 1 moustiquaire)
+        $picked = self::pick($c['pool'], $seed, false, 1, 0)[0];
+
+        CbSelectionDraw::create([
+            'plan_id' => $row->plan_id, 'timepoint' => $row->timepoint, 'arm' => $row->arm, 'batch' => 0,
+            'replaces_household' => $row->household_id, 'seed' => $seed, 'need_nets' => 1, 'reserve' => 0,
+            'spread_clusters' => false, 'pool' => $c['pool'], 'picked' => [$picked['id']], 'created_by' => auth()->id(),
+        ]);
+
+        // Un ménage visité sans retrait n'est pas libéré : il garde ses fiches à ce suivi
+        $wasPending = !$visited && $row->released_at === null;
+        if ($wasPending) {
+            $row->update(['released_at' => now(), 'release_reason' => mb_substr("Remplacé — $reason", 0, 120), 'released_by' => auth()->id()]);
+        }
+        CbSelectedHousehold::create([
+            'plan_id' => $row->plan_id, 'timepoint' => $row->timepoint, 'arm' => $row->arm, 'household_id' => $picked['id'],
+            'rank' => $row->rank, 'batch' => 0, 'replaces_id' => $row->id, 'nets_planned' => min(255, $picked['nets']),
+            'created_by' => auth()->id(),
+        ]);
+
+        return [
+            'replacement' => $picked['id'], 'nets' => $picked['nets'], 'wanted' => $c['nets'], 'exact' => $c['exact'],
+            'poolSize' => count($c['pool']), 'seed' => $seed, 'released' => $wasPending, 'visited' => $visited,
+            'partial' => $need['partial'], 'withdrawn' => $st['withdrawn'],
+        ];
+    }
+
+    // ── Tirage ciblé ───────────────────────────────────────────────────────
+
+    /**
+     * Ménages tirables pour un tirage ciblé : éligibles (mêmes règles que le tirage) et jamais sélectionnés
+     * à ce suivi (un ménage libéré à ce suivi l'a été pour une raison).
+     */
+    private function targetablePool(string $tp, string $arm): Collection
+    {
+        $taken = CbSelectedHousehold::where('timepoint', $tp)->pluck('household_id')->flip();
+        return $this->eligiblePool($tp, $arm)->reject(fn($h) => $taken->has($h['id']))->values();
+    }
+
+    /**
+     * Choix proposés pour le tirage ciblé : « village|grappe » => [nb de moustiquaires => nb de ménages tirables].
+     * @return array<string, array{village: string, cluster: string, nets: array<int, int>}>
+     */
+    public function targetedOptions(string $tp, string $arm): array
+    {
+        return $this->targetablePool($tp, $arm)
+            ->groupBy(fn($h) => $h['village'] . '|' . $h['cluster'])
+            ->map(fn($g) => [
+                'village' => $g->first()['village'],
+                'cluster' => $g->first()['cluster'],
+                'nets'    => $g->countBy('availableCount')->sortKeys()->all(),
+            ])
+            ->sortKeys(SORT_NATURAL)->all();
+    }
+
+    /**
+     * Tirage ciblé : tire au hasard $count ménage(s) d'une grappe précise ayant exactement $nets moustiquaires
+     * disponibles. Ajouté à la sélection existante (rien n'est modifié ni libéré), en fin d'ordre de visite,
+     * et toujours « à prélever » (jamais en réserve). Journalisé et rejouable comme les autres tirages :
+     * tous les candidats ont $nets moustiquaires, donc pick(need = $nets × $count) retient exactement $count ménages.
+     * Autorisé même sur un tirage verrouillé (ajout de ménages uniquement).
+     * @return array{picked: string[], poolSize: int, seed: int}
+     */
+    public function drawTargeted(string $tp, string $arm, string $village, string $cluster, int $nets, int $count = 1, ?int $seed = null): array
+    {
+        $plan = CbSelectionPlan::where(['timepoint' => $tp, 'arm' => $arm])->first();
+        if (!$plan) {
+            throw new \RuntimeException('Aucun tirage pour ce bras à ce suivi : faire d\'abord le tirage initial.');
+        }
+
+        $pool = $this->targetablePool($tp, $arm)
+            ->filter(fn($h) => $h['village'] === $village && $h['cluster'] === $cluster && $h['availableCount'] === $nets)
+            ->map(fn($h) => ['id' => $h['id'], 'cluster' => $h['cluster'], 'nets' => $h['availableCount']])
+            ->sortBy('id')->values()->all();
+        if (!$pool) {
+            throw new \RuntimeException("Aucun ménage tirable avec {$nets} moustiquaire(s) disponible(s) dans la grappe {$cluster} ({$village}).");
+        }
+        if ($count > count($pool)) {
+            throw new \RuntimeException("Seulement " . count($pool) . " ménage(s) tirable(s) avec {$nets} moustiquaire(s) dans la grappe {$cluster} : impossible d'en tirer {$count}.");
+        }
+
+        $seed ??= self::newSeed();
+        $picked = self::pick($pool, $seed, false, $nets * $count, 0);
+
+        CbSelectionDraw::create([
+            'plan_id' => $plan->id, 'timepoint' => $tp, 'arm' => $arm, 'batch' => 0,
+            'criteria' => ['village' => $village, 'cluster' => $cluster, 'nets' => $nets, 'count' => $count],
+            'seed' => $seed, 'need_nets' => $nets * $count, 'reserve' => 0, 'spread_clusters' => false,
+            'pool' => $pool, 'picked' => array_column($picked, 'id'), 'created_by' => auth()->id(),
+        ]);
+
+        $rank = (int) CbSelectedHousehold::where('plan_id', $plan->id)->max('rank');
+        foreach ($picked as $h) {
+            CbSelectedHousehold::create([
+                'plan_id' => $plan->id, 'timepoint' => $tp, 'arm' => $arm, 'household_id' => $h['id'],
+                'rank' => ++$rank, 'batch' => 0, 'nets_planned' => min(255, $h['nets']), 'created_by' => auth()->id(),
+            ]);
+        }
+
+        return ['picked' => array_column($picked, 'id'), 'poolSize' => count($pool), 'seed' => $seed];
+    }
+
+    /** Libellé d'un tirage / d'une ligne de sélection : initial, complément, remplacement ou ciblé */
+    public static function batchLabel(int $batch, ?string $replaces, bool $targeted, bool $short = false): string
+    {
+        return match (true) {
+            $replaces !== null => ($short ? 'Rempl. ' : 'Remplacement de ') . $replaces,
+            $targeted          => $short ? 'Ciblé' : 'Tirage ciblé',
+            $batch === 1       => $short ? 'Initial' : 'Tirage initial',
+            default            => ($short ? 'Compl. ' : 'Complément ') . ($batch - 1),
+        };
+    }
+
     public function reset(string $tp, string $arm): void
     {
         self::assertUnlocked(CbSelectionPlan::where(['timepoint' => $tp, 'arm' => $arm])->first(), 'réinitialisation');
@@ -294,7 +495,10 @@ class CohortBNetSelectionService
         $target     = $plan->target_nets;
 
         $rows = [];
-        foreach ($plan->households()->orderBy('rank')->get() as $sel) {
+        $sels = $plan->households()->orderBy('rank')->orderBy('id')->get();
+        $hhByRow    = $sels->pluck('household_id', 'id');
+        $replacedBy = $sels->whereNotNull('replaces_id')->pluck('household_id', 'replaces_id');
+        foreach ($sels as $sel) {
             $h  = $households->get($sel->household_id, ['id' => $sel->household_id]);
             $st = $this->tpStatus($plan->timepoint, $sel->household_id);
             $rows[] = $h + [
@@ -304,9 +508,17 @@ class CohortBNetSelectionService
                 // moustiquaires encore disponibles dans le ménage (capacité)
                 'netsAvailable' => isset($h['availableCount']) ? min($sel->nets_planned, $h['availableCount']) : $sel->nets_planned,
                 'state'       => $sel->released_at ? 'released' : ($st['status'] !== 'non_visite' ? 'visited' : 'pending'),
+                // visité sans aucune moustiquaire retirée (Form 10a « non fait » ou Form 10 sans retrait)
+                'failed'      => !$sel->released_at && $st['status'] !== 'non_visite' && $st['withdrawn'] === 0,
+                // visité : moustiquaires attendues non retirées (à remplacer sur mesure) / saisie Form 10 incomplète
+                'shortfall'   => ($need = $this->replaceNeed($sel, $st, $households->get($sel->household_id)))['need'],
+                'incomplete'  => $need['incomplete'],
                 'tp'          => $st,
                 'releasedAt'  => $sel->released_at,
                 'releaseReason' => $sel->release_reason,
+                'replaces'    => $sel->replaces_id ? ($hhByRow[$sel->replaces_id] ?? '?') : null,   // ménage remplacé
+                'replacedBy'  => $replacedBy[$sel->id] ?? null,                                     // ménage remplaçant
+                'targeted'    => $sel->batch === 0 && !$sel->replaces_id,                           // tirage ciblé
             ];
         }
 
@@ -319,8 +531,9 @@ class CohortBNetSelectionService
             $r['toTake']  = 0;
             $r['reserve'] = false;
             if ($r['state'] !== 'pending') continue;
-            // Pas de retrait partiel : un ménage retenu donne toutes ses moustiquaires disponibles
-            $r['reserve'] = $remaining <= 0;
+            // Pas de retrait partiel : un ménage retenu donne toutes ses moustiquaires disponibles.
+            // Un ménage tiré de façon ciblée est choisi pour ses moustiquaires : jamais en réserve.
+            $r['reserve'] = $remaining <= 0 && !$r['targeted'];
             $r['toTake']  = $r['reserve'] ? 0 : $r['netsAvailable'];
             $remaining   -= $r['toTake'];
         }
@@ -370,6 +583,9 @@ class CohortBNetSelectionService
             ->map(fn(CbSelectionDraw $d) => [
                 'id'       => $d->id,
                 'batch'    => $d->batch,
+                'replaces' => $d->replaces_household,
+                'criteria' => $d->criteria,
+                'label'    => self::batchLabel($d->batch, $d->replaces_household, $d->criteria !== null),
                 'date'     => $d->created_at,
                 'user'     => $d->creator?->name ?? '—',
                 'seed'     => $d->seed,

@@ -30,6 +30,8 @@
         .st-pending  { background:#FEF3C7; color:#92400E; border-color:#FDE68A; }
         .st-reserve  { background:#E0F2FE; color:#075985; border-color:#BAE6FD; }
         .st-released { background:#F8FAFC; color:#94A3B8; border-color:#E2E8F0; }
+        .st-failed   { background:#FEE2E2; color:#B91C1C; border-color:#FECACA; }
+        .st-partial  { background:#FFEDD5; color:#C2410C; border-color:#FED7AA; }
         tr.row-released td { color:#94A3B8; }
         .tp-tab { padding:.6rem 1.1rem; font-size:.8rem; font-weight:700; color:#64748B; border-bottom:3px solid transparent; }
         .tp-tab.active { color:var(--red); border-color:var(--red); }
@@ -40,7 +42,7 @@
 <body>
 @php
     $suiviLabel = $suivis[$tp];
-    $stateLabels = ['visited' => 'Visité', 'pending' => 'À visiter', 'reserve' => 'Réserve', 'released' => 'Libéré'];
+    $stateLabels = ['visited' => 'Visité', 'pending' => 'À visiter', 'reserve' => 'Réserve', 'released' => 'Libéré', 'failed' => 'Visité — aucun retrait', 'partial' => 'Retrait partiel'];
     $noPlanArms = collect($arms)->filter(fn($a) => $a['state'] === null || $a['state']['pendingCount'] + $a['state']['visitedCount'] === 0);
 @endphp
 
@@ -131,6 +133,25 @@
     @endif
 
     {{-- ── Un bloc par bras ────────────────────────────────────────── --}}
+    @if (count($clusterOptions))
+    <section class="card px-5 py-4 flex flex-wrap items-center gap-3">
+        <p class="section-title">Listes PDF par village / grappe — Suivi {{ $suiviLabel }}</p>
+        <form method="GET" action="{{ route('cb.selection.pdf') }}" target="_blank" class="flex flex-wrap items-center gap-2">
+            <input type="hidden" name="suivi" value="{{ $tp }}">
+            <select name="cluster" class="inp">
+                <option value="">Toutes les grappes (une page par grappe)</option>
+                @foreach ($clusterOptions as $k => $lbl)<option value="{{ $k }}">{{ $lbl }}</option>@endforeach
+            </select>
+            <select name="only" class="inp">
+                <option value="">Tous les ménages sélectionnés</option>
+                <option value="pending">Ménages restant à visiter</option>
+            </select>
+            <button class="btn btn-primary">⬇ Télécharger le PDF</button>
+            <button name="format" value="html" class="btn btn-secondary" title="Aperçu dans le navigateur (Imprimer → Enregistrer en PDF)">🖨 Aperçu / imprimer</button>
+        </form>
+    </section>
+    @endif
+
     @foreach ($arms as $ak => $a)
         @php
             $s = $a['state'];
@@ -254,6 +275,42 @@ Cette action ne peut pas être annulée depuis l'application.')">
                             </div>
                         </div>
                     @endif
+                    {{-- Tirage ciblé : un ménage d'une grappe précise avec un nombre précis de moustiquaires --}}
+                    @php $tOpts = $targetedOptions[$ak] ?? []; @endphp
+                    <details class="rounded-lg bg-indigo-50 border border-indigo-200 px-4 py-2">
+                        <summary class="cursor-pointer text-sm font-semibold text-indigo-800">🎯 Tirage ciblé — tirer un ménage d'une grappe précise avec un nombre précis de moustiquaires</summary>
+                        @if (!$tOpts)
+                            <p class="text-xs text-indigo-700 py-2">Aucun ménage tirable dans ce bras (tous déjà sélectionnés à ce suivi, visités ou sans moustiquaire disponible).</p>
+                        @else
+                        <form method="POST" action="{{ route('cb.selection.targeted') }}" class="flex flex-wrap items-end gap-3 py-3"
+                              data-options="{{ json_encode($tOpts) }}" onsubmit="return askTargeted(this, '{{ $a['label'] }}')">
+                            @csrf <input type="hidden" name="suivi" value="{{ $tp }}"><input type="hidden" name="arm" value="{{ $ak }}">
+                            <label class="text-[11px] text-indigo-800">Grappe<br>
+                                <select name="cluster" class="inp py-1" onchange="fillNets(this.form)" required>
+                                    @foreach ($tOpts as $key => $o)
+                                        <option value="{{ $key }}">{{ $o['cluster'] }} — {{ $o['village'] }} ({{ array_sum($o['nets']) }} mén.)</option>
+                                    @endforeach
+                                </select>
+                            </label>
+                            <label class="text-[11px] text-indigo-800">Moustiquaires disponibles<br>
+                                <select name="nets" class="inp py-1" onchange="fillCount(this.form)" required></select>
+                            </label>
+                            <label class="text-[11px] text-indigo-800">Ménages à tirer<br>
+                                <input type="number" name="count" value="1" min="1" max="20" class="inp w-20 py-1" required>
+                            </label>
+                            <label class="text-[11px] text-indigo-800">Graine<br>
+                                <input type="number" name="seed" min="1" max="999999999" placeholder="auto" class="inp w-28 py-1" title="Laisser vide pour une graine aléatoire">
+                            </label>
+                            <button class="btn btn-primary">🎲 Tirer au sort</button>
+                        </form>
+                        <p class="text-[10px] text-indigo-700 pb-2">
+                            Candidats : ménages du bras jamais sélectionnés à ce suivi, sans Form 10, ayant exactement ce nombre de moustiquaires disponibles.
+                            Le ménage tiré est <b>ajouté</b> en fin de liste, toujours « à prélever » ; la sélection existante n'est pas modifiée.
+                            Le tirage est journalisé (graine, candidats) et rejouable.
+                        </p>
+                        @endif
+                    </details>
+
                     @if (count($s['offSelection']))
                         <div class="rounded-lg bg-orange-50 border border-orange-200 px-4 py-2 text-xs text-orange-800">
                             ⚠ {{ count($s['offSelection']) }} ménage(s) de ce bras ont un Form 10 à ce suivi sans être sélectionnés (non comptés dans la cible) :
@@ -269,20 +326,31 @@ Cette action ne peut pas être annulée depuis l'application.')">
                         <thead>
                             <tr>
                                 <th>Ordre</th><th class="text-left">Ménage</th><th class="text-left">Village / grappe</th><th class="text-left">DAG</th>
-                                <th class="text-left">Chef de ménage</th><th class="text-left">Contact</th>
+                                <th class="text-left">Chef de ménage</th><th class="text-left">Membres du ménage (baseline)</th><th class="text-left">Contact</th>
                                 <th title="Nombre à prélever / moustiquaires disponibles dans le ménage">À prélever</th><th class="text-left">Codes disponibles</th><th>Prélevées</th>
                                 <th>Statut</th><th>Tirage</th><th></th>
                             </tr>
                         </thead>
                         <tbody>
                         @foreach ($s['rows'] as $r)
-                            @php $stKey = $r['state'] === 'pending' && $r['reserve'] ? 'reserve' : $r['state']; @endphp
+                            @php
+                                $stKey = $r['state'] === 'pending' && $r['reserve'] ? 'reserve'
+                                    : ($r['failed'] ? 'failed' : ($r['state'] === 'visited' && $r['shortfall'] > 0 && !$r['incomplete'] ? 'partial' : $r['state']));
+                                // visité : remplaçable s'il manque des moustiquaires et que tous les Form 10 sont saisis
+                                $mode = match (true) {
+                                    $r['state'] === 'pending'  => 'pending',
+                                    $r['state'] === 'released' => 'released',
+                                    $r['state'] === 'visited' && $r['shortfall'] > 0 && !$r['incomplete'] => $r['failed'] ? 'failed' : 'partial',
+                                    default => null,
+                                };
+                            @endphp
                             <tr class="{{ $r['state'] === 'released' ? 'row-released' : '' }}">
                                 <td class="text-center font-bold">{{ $r['rank'] }}</td>
                                 <td class="font-mono font-semibold whitespace-nowrap">{{ $r['id'] }}</td>
                                 <td>{{ $r['village'] ?? '' }}<br><span class="text-[10px] text-gray-400">{{ $r['cluster'] ?? '' }}</span></td>
                                 <td class="text-[11px]">{{ $r['dagLabel'] ?? '' }}</td>
                                 <td>{{ $r['chef'] ?? '' }}<br><span class="text-[10px] text-gray-400">{{ $r['chefPhone'] ?? '' }}</span></td>
+                                <td class="text-[11px] leading-snug" style="min-width:200px">@include('partials.hh-members', ['list' => $members[$r['id']] ?? []])</td>
                                 <td>{{ $r['contact'] ?? '' }}<br><span class="text-[10px] text-gray-400">{{ $r['contactPhone'] ?? '' }}</span></td>
                                 <td class="text-center whitespace-nowrap">
                                     @if ($r['state'] === 'pending')
@@ -298,17 +366,33 @@ Cette action ne peut pas être annulée depuis l'application.')">
                                     @if ($r['state'] === 'visited')
                                         <b class="text-green-700">{{ $r['tp']['withdrawn'] }}</b><span class="text-gray-400"> / {{ $r['tp']['assessed'] }} Form 10</span>
                                         <br><span class="text-[10px] text-gray-400">{{ $r['tp']['date'] }} {{ $r['tp']['agent'] }}</span>
+                                        @if ($r['tp']['notDone'])<br><span class="text-[10px] text-red-600">Form 10a : suivi non fait — {{ $r['tp']['notDone'] }}</span>@endif
                                     @endif
                                 </td>
                                 <td class="text-center">
                                     <span class="st st-{{ $stKey }}" @if ($r['releaseReason']) title="{{ $r['releaseReason'] }} — {{ $r['releasedAt']?->format('d/m/Y H:i') }}" @endif>{{ $stateLabels[$stKey] }}</span>
+                                    @if ($r['replacedBy'])<br><span class="text-[10px] text-gray-500">remplacé par <b class="font-mono">{{ $r['replacedBy'] }}</b></span>
+                                    @elseif ($r['state'] === 'released' && $r['releaseReason'])<br><span class="text-[10px] text-gray-400">{{ $r['releaseReason'] }}</span>@endif
+                                    @if ($stKey === 'partial')<br><span class="text-[10px] text-orange-700">{{ $r['shortfall'] }} moustiq. manquante(s)</span>@endif
+                                    @if ($r['state'] === 'visited' && $r['shortfall'] > 0 && $r['incomplete'])<br><span class="text-[10px] text-gray-400">saisie Form 10 incomplète ({{ $r['tp']['assessed'] }} fiche(s))</span>@endif
                                 </td>
-                                <td class="text-center text-[11px] text-gray-500">{{ $r['batch'] === 1 ? 'Initial' : 'Compl. ' . ($r['batch'] - 1) }}</td>
-                                <td class="text-right">
+                                <td class="text-center text-[11px] text-gray-500">
+                                    @if ($r['replaces'])<span class="text-amber-700 font-semibold">Rempl.</span><br><span class="text-[10px]">de <span class="font-mono">{{ $r['replaces'] }}</span></span>
+                                    @elseif ($r['targeted'])<span class="text-indigo-700 font-semibold" title="Tirage ciblé : grappe et nombre de moustiquaires choisis">🎯 Ciblé</span>
+                                    @else{{ $r['batch'] === 1 ? 'Initial' : 'Compl. ' . ($r['batch'] - 1) }}@endif
+                                </td>
+                                <td class="text-right whitespace-nowrap">
                                     @if ($r['state'] === 'pending' && !$locked)
-                                    <form method="POST" action="{{ route('cb.selection.release-one', $r['rowId']) }}"
+                                    <form method="POST" action="{{ route('cb.selection.release-one', $r['rowId']) }}" class="inline"
                                           onsubmit="return confirm('Libérer le ménage {{ $r['id'] }} ?')">
                                         @csrf <button class="btn btn-secondary btn-xs">Libérer</button>
+                                    </form>
+                                    @endif
+                                    @if (!$r['replacedBy'] && $mode)
+                                    <form method="POST" action="{{ route('cb.selection.replace-one', $r['rowId']) }}" class="inline"
+                                          onsubmit="return askReplace(this, '{{ $r['id'] }}', '{{ $mode }}', '{{ addslashes($r['cluster'] ?? ($r['village'] ?? '')) }}', {{ (int) ($r['state'] === 'visited' ? $r['shortfall'] : $r['netsAvailable']) }})">
+                                        @csrf <input type="hidden" name="reason">
+                                        <button class="btn btn-amber btn-xs" title="Remplacer par un ménage tiré au hasard dans le même village, la même grappe, avec le même nombre de moustiquaires">⇄ Remplacer</button>
                                     </form>
                                     @endif
                                 </td>
@@ -321,5 +405,52 @@ Cette action ne peut pas être annulée depuis l'application.')">
         </section>
     @endforeach
 </main>
+<script>
+    // Tirage ciblé : nombres de moustiquaires proposés selon la grappe, nombre de ménages limité aux candidats
+    function fillNets(form) {
+        const opts = JSON.parse(form.dataset.options || '{}')[form.cluster.value] || {nets: {}};
+        form.nets.innerHTML = '';
+        Object.entries(opts.nets).forEach(([n, c]) => {
+            form.nets.add(new Option(n + ' moustiquaire(s) — ' + c + ' ménage(s) candidat(s)', n));
+        });
+        fillCount(form);
+    }
+    function fillCount(form) {
+        const opts = JSON.parse(form.dataset.options || '{}')[form.cluster.value] || {nets: {}};
+        const max = opts.nets[form.nets.value] || 1;
+        form.count.max = max;
+        if (+form.count.value > max) form.count.value = max;
+    }
+    function askTargeted(form, arm) {
+        const NL = String.fromCharCode(10);
+        const o = JSON.parse(form.dataset.options || '{}')[form.cluster.value] || {};
+        return confirm(arm + ' — tirage ciblé' + NL + NL
+            + 'Tirer au hasard ' + form.count.value + ' ménage(s) de la grappe ' + o.cluster + ' (' + o.village + ')'
+            + ' ayant ' + form.nets.value + ' moustiquaire(s) disponible(s) ?' + NL + NL
+            + 'Le(s) ménage(s) seront ajoutés à la sélection, à prélever. La sélection existante ne change pas.');
+    }
+    document.querySelectorAll('form[data-options]').forEach(fillNets);
+
+    // Remplacement d'un ménage : demande le motif (tracé dans la base ; « Ménage indisponible » par défaut)
+    function askReplace(form, hh, pending, place, nets) {
+        const NL = String.fromCharCode(10);
+        const msg = 'Remplacer le ménage ' + hh + ' (' + place + ', ' + nets + ' moustiquaire(s) à couvrir) ?' + NL + NL
+            + (pending === 'pending' ? 'Le ménage sera libéré automatiquement.' + NL : '')
+            + (pending === 'failed' ? 'Ménage visité sans retrait : il reste visité (fiches REDCap conservées), un remplaçant est ajouté.' + NL : '')
+            + (pending === 'partial' ? 'Retrait partiel : remplacement sur mesure pour les ' + nets + ' moustiquaire(s) manquante(s). Le ménage reste visité.' + NL : '')
+            + 'Un ménage du même village et de la même grappe, avec le même nombre de moustiquaires si possible, sera tiré au hasard.' + NL + NL
+            + 'Motif :';
+        let reason;
+        try {
+            reason = prompt(msg, 'Ménage indisponible');
+        } catch (e) {
+            // navigateur sans prompt() : simple confirmation, motif par défaut côté serveur
+            return confirm(msg.replace('Motif :', ''));
+        }
+        if (reason === null) return false;
+        form.querySelector('input[name=reason]').value = (reason.trim() || 'Ménage indisponible').slice(0, 100);
+        return true;
+    }
+</script>
 </body>
 </html>
