@@ -12,8 +12,9 @@ class RedCapService
 
     public function __construct()
     {
-        $this->apiUrl = config('redcap.api_url');
-        $this->token  = config('redcap.token');
+        // (string) : sans .env (installation Composer sur GitHub Actions, tests), la configuration peut être absente
+        $this->apiUrl = (string) config('redcap.api_url');
+        $this->token  = (string) config('redcap.token');
     }
 
     private function request(array $params): mixed
