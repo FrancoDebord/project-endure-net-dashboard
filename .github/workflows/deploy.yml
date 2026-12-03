@@ -84,18 +84,18 @@ jobs:
         run: |
           # Jamais inclus : .env, storage (journaux, sessions, fichiers), caches, tests, outils.
           echo "$TAG ${GITHUB_SHA::7} $(date -u +%Y-%m-%dT%H:%M:%SZ)" > RELEASE
-          tar -czf release.tar.gz \
+          # Archive écrite hors du dossier archivé (sinon tar : « file changed as we read it »)
+          OUT="$RUNNER_TEMP/release"; mkdir -p "$OUT"
+          tar -czf "$OUT/release.tar.gz" \
             --exclude='./.git' --exclude='./.github' --exclude='./.claude' --exclude='./node_modules' \
             --exclude='./tests' --exclude='./phpunit.xml' --exclude='./.env' \
             --exclude='./storage' --exclude='./bootstrap/cache/*.php' --exclude='./public/storage' --exclude='./public/hot' \
-            --exclude='./release.tar.gz' \
             .
-          sha256sum release.tar.gz | cut -d' ' -f1 > release.tar.gz.sha256
-          ls -lh release.tar.gz
+          (cd "$OUT" && sha256sum release.tar.gz | cut -d' ' -f1 > release.tar.gz.sha256 && ls -lh)
 
       - name: Publication (Release GitHub)
         run: |
-          gh release create "$TAG" release.tar.gz release.tar.gz.sha256 \
+          gh release create "$TAG" "$RUNNER_TEMP/release/release.tar.gz" "$RUNNER_TEMP/release/release.tar.gz.sha256" \
             --target "$GITHUB_SHA" --latest \
             --title "Déploiement $TAG" \
             --notes "Version testée de ${GITHUB_SHA::7} — installée automatiquement sur LWS par deploy/server-pull.sh."
