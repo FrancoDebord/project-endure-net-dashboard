@@ -49,13 +49,19 @@ laravel_db() {
         require "vendor/autoload.php";
         $app = require "bootstrap/app.php";
         $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
-        $c = config("database.connections." . config("database.default"));
-        foreach (["host", "port", "database", "username", "password"] as $k) {
+        // Configuration effective de la connexion (DB_URL, s il est défini, déjà fusionné)
+        $c = $app["db"]->connection()->getConfig();
+        foreach (["host", "port", "database", "username", "password", "unix_socket"] as $k) {
             echo $k, " ", base64_encode((string) ($c[$k] ?? "")), "\n";
         }'
 }
 db_get()  { printf '%s\n' "$1" | awk -v k="$2" '$1 == k { print $2 }' | base64 -d; }
-db_desc() { echo "base « $(db_get "$1" database) » sur $(db_get "$1" host):$(db_get "$1" port), utilisateur « $(db_get "$1" username) »"; }
+db_desc() {
+    local where pwd
+    where="$(db_get "$1" unix_socket)"; where="${where:+socket $where}"; where="${where:-$(db_get "$1" host):$(db_get "$1" port)}"
+    pwd="$(db_get "$1" password)"; pwd="${pwd:+défini}"
+    echo "base « $(db_get "$1" database) » sur $where, utilisateur « $(db_get "$1" username) », mot de passe ${pwd:-VIDE}"
+}
 
 # conf     : configuration utilisée actuellement par le site (cache de configuration s'il existe)
 # conf_env : configuration que donnera le .env une fois les caches reconstruits (étape 4)
@@ -79,8 +85,10 @@ if [ "${SKIP_BACKUP:-0}" != "1" ]; then
     command -v mysqldump >/dev/null || { echo "mysqldump introuvable : impossible de sauvegarder (SKIP_BACKUP=1 pour forcer)."; exit 1; }
     mkdir -p "$BACKUP_DIR" && chmod 700 "$BACKUP_DIR"
     file="$BACKUP_DIR/$db-$STAMP.sql.gz"
+    sock="$(db_get "$conf" unix_socket)"
+    if [ -n "$sock" ]; then where=(-S "$sock"); else where=(-h "$(db_get "$conf" host)" -P "${port:-3306}"); fi
     MYSQL_PWD="$(db_get "$conf" password)" mysqldump --single-transaction --quick --no-tablespaces --routines \
-        -h "$(db_get "$conf" host)" -P "${port:-3306}" -u "$(db_get "$conf" username)" "$db" \
+        "${where[@]}" -u "$(db_get "$conf" username)" "$db" \
         | gzip > "$file" || { rm -f "$file"; echo "Échec de la sauvegarde : déploiement arrêté (rien n'a été modifié dans la base)."; exit 1; }
     [ -s "$file" ] || { echo "Sauvegarde vide : déploiement arrêté."; exit 1; }
     echo "Sauvegarde : $file ($(du -h "$file" | cut -f1))"

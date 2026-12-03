@@ -93,9 +93,15 @@ WORK="$STATE/work"
 cleanup() { rm -rf "$WORK"; rmdir "$LOCK" 2>/dev/null || true; }
 trap cleanup EXIT
 
+MAINT=0
 fail() {
     log "✖ $TAG : $*"
     echo "$TAG" > "$STATE/failed"
+    # Si ce script a mis le site en maintenance, on le remet en ligne
+    if [ "$MAINT" = "1" ]; then
+        if (cd "$APP_DIR" && "$PHP" artisan up); then log "Site remis en ligne"
+        else log "⚠ Remise en ligne impossible : lancer « php artisan up » dans $APP_DIR"; fi
+    fi
     exit 1
 }
 
@@ -116,17 +122,18 @@ log "Archive vérifiée ($(du -h "$WORK/release.tar.gz" | cut -f1), $(cat "$WORK
 # ── Copie des fichiers (site en maintenance) ─────────────────────────────────
 cd "$APP_DIR"
 "$PHP" artisan down --retry=30 || true
+MAINT=1
 rsync -rlt --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r \
     --exclude='/.env' --exclude='/storage/' --exclude='/bootstrap/cache/*.php' --exclude='/public/storage' \
     "$WORK/src/" "$APP_DIR/" \
-    || { "$PHP" artisan up || true; fail "copie des fichiers interrompue"; }
+    || fail "copie des fichiers interrompue"
 # Liste des paquets en cache : à régénérer pour la nouvelle installation (vendor sans paquets de développement),
 # sinon Laravel cherche des paquets absents (ex. « Laravel\Pail\PailServiceProvider not found »)
 rm -f "$APP_DIR/bootstrap/cache/packages.php" "$APP_DIR/bootstrap/cache/services.php"
 log "Fichiers copiés"
 
 # ── Sauvegarde, migrations, caches, remise en ligne ──────────────────────────
-bash "$APP_DIR/deploy/remote-deploy.sh" "$APP_DIR" || fail "voir les messages ci-dessus (site remis en ligne)"
+bash "$APP_DIR/deploy/remote-deploy.sh" "$APP_DIR" || fail "voir les messages ci-dessus"
 
 # ── Contrôle du site ─────────────────────────────────────────────────────────
 if [ -n "${APP_URL:-}" ]; then
