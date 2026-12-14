@@ -172,26 +172,19 @@
         const RAMP = ['#84b9f3', '#6aabf1', '#519ced', '#338ced', '#257de0', '#2370cd', '#1b64be', '#1757ac', '#0f4a96', '#0e3d7e'];
         const nD = cfg.days.length;
         const dayColor = i => RAMP[nD <= 1 ? RAMP.length - 3 : Math.round(i / (nD - 1) * (RAMP.length - 1))];
-        const STACK = nD > 7; // au-delà de 7 jours, barres empilées (sinon trop de barres)
-
         let mode = 'all';
 
         // Valeurs au-dessus des barres (vue jour unique / total) + ligne de moyenne
         const overlay = {
             id: 'tdOverlay',
             afterDatasetsDraw(chart) {
-                if (mode === 'all' && !STACK && nD > 3) return; // trop dense pour étiqueter chaque barre
+                if (mode === 'all' && nD > 3) return; // trop dense pour étiqueter chaque barre
                 const { ctx, chartArea: a, scales: { y } } = chart;
                 ctx.save();
                 ctx.font = '600 11px sans-serif'; ctx.fillStyle = INK; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
-                if (mode === 'all' && STACK) {
-                    const last = chart.getDatasetMeta(chart.data.datasets.length - 1).data;
-                    last.forEach((bar, i) => { if (cfg.totals[i]) ctx.fillText(cfg.totals[i], bar.x, y.getPixelForValue(cfg.totals[i]) - 3); });
-                } else {
-                    chart.data.datasets.forEach((ds, di) => chart.getDatasetMeta(di).data.forEach((bar, i) => {
-                        if (ds.data[i] > 0) ctx.fillText(ds.data[i], bar.x, bar.y - 3);
-                    }));
-                }
+                chart.data.datasets.forEach((ds, di) => chart.getDatasetMeta(di).data.forEach((bar, i) => {
+                    if (ds.data[i] > 0) ctx.fillText(ds.data[i], bar.x, bar.y - 3);
+                }));
                 if (mode !== 'all') {
                     const vals = chart.data.datasets[0].data.filter(v => v > 0);
                     if (vals.length) {
@@ -245,9 +238,9 @@
             let ds, text;
             if (m === 'all') {
                 ds = cfg.days.map((d, i) => bar(d.label, d.data, dayColor(i),
-                    STACK ? { borderRadius: 0, borderWidth: { top: 2 }, borderSkipped: false } : {}));
+                    nD > 7 ? { borderRadius: 2, categoryPercentage: 0.85, barPercentage: 1 } : {}));
                 const tot = cfg.totals.reduce((s, v) => s + v, 0);
-                text = 'Tous les jours : ' + tot + ' visite(s) en ' + nD + ' jour(s).' + (STACK ? ' Barres empilées par jour (survoler pour le détail).' : '');
+                text = 'Tous les jours : ' + tot + ' visite(s) en ' + nD + ' jour(s). Barres côte à côte par jour (survoler pour le détail).';
             } else if (m === 'total') {
                 ds = [bar('Total', cfg.totals, '#1757ac')];
                 text = 'Total par tablette sur ' + nD + ' jour(s).';
@@ -256,9 +249,6 @@
                 ds = [bar(d.label, d.data, dayColor(+m))];
                 text = d.label + ' : ' + d.total + ' visite(s) par ' + d.data.filter(v => v > 0).length + ' tablette(s) active(s).';
             }
-            const stacked = m === 'all' && STACK;
-            chart.options.scales.x.stacked = stacked;
-            chart.options.scales.y.stacked = stacked;
             chart.options.plugins.legend.display = m === 'all';
             chart.data.datasets = ds;
             chart.update();
