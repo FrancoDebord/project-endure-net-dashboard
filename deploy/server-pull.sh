@@ -6,7 +6,8 @@
 #   1. demande à GitHub la dernière version publiée (Release « deploy-N », créée seulement
 #      si les tests sont passés) ;
 #   2. si elle est nouvelle : téléchargement, contrôle de la somme SHA-256, maintenance,
-#      copie des fichiers (sans rien supprimer, sans toucher .env ni storage/),
+#      copie des fichiers (sans rien supprimer, sans toucher .env ni storage/,
+#      sans écraser les fichiers de config/ déjà présents),
 #      puis deploy/remote-deploy.sh (sauvegarde de la base, migrations, caches, remise en ligne) ;
 #   3. contrôle que le site répond.
 # S'il n'y a rien de nouveau, le script ne fait rien et n'écrit rien.
@@ -125,8 +126,13 @@ cd "$APP_DIR"
 MAINT=1
 rsync -rlt --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r \
     --exclude='/.env' --exclude='/storage/' --exclude='/bootstrap/cache/*.php' --exclude='/public/storage' \
+    --exclude='/config/' \
     "$WORK/src/" "$APP_DIR/" \
     || fail "copie des fichiers interrompue"
+# config/ : réglages propres au serveur, jamais écrasés ; seuls les fichiers absents sont ajoutés
+rsync -rlt --ignore-existing --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r \
+    "$WORK/src/config/" "$APP_DIR/config/" \
+    || fail "copie des fichiers de configuration interrompue"
 # Liste des paquets en cache : à régénérer pour la nouvelle installation (vendor sans paquets de développement),
 # sinon Laravel cherche des paquets absents (ex. « Laravel\Pail\PailServiceProvider not found »)
 rm -f "$APP_DIR/bootstrap/cache/packages.php" "$APP_DIR/bootstrap/cache/services.php"

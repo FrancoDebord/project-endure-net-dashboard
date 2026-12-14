@@ -13,7 +13,8 @@ Le SSH de LWS n'est pas joignable depuis GitHub (filtrage par adresse IP). Le d�
 3. Sinon, il ne fait rien.
 
 Ce qui n'est **jamais** envoyé ni écrasé sur le serveur : `.env`, `storage/` (journaux, sessions, fichiers),
-les caches générés sur le serveur. Aucun fichier du serveur n'est supprimé. Les migrations ne font qu'ajouter
+les caches générés sur le serveur, les fichiers de `config/` déjà présents (seuls les nouveaux fichiers de
+configuration sont ajoutés). Aucun fichier du serveur n'est supprimé. Les migrations ne font qu'ajouter
 des tables ou des colonnes. Une version en échec n'est pas retentée en boucle.
 
 Valeurs pour ce serveur : utilisateur `cp2164318p43`, application dans
