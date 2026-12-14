@@ -354,6 +354,28 @@ class CohortBSelectionController extends Controller
             . " Ajouté(s) en fin de liste, à prélever.");
     }
 
+    /**
+     * POST — rattacher à la sélection un ménage visité hors sélection (Form 10 avec retrait) : ses moustiquaires
+     * retirées comptent dans la cible. Hors tirage, motif obligatoire.
+     */
+    public function attach(Request $request): RedirectResponse
+    {
+        $v = $request->validate([
+            'suivi'     => 'required|in:' . implode(',', array_keys(CohortBFollowUpService::FU_B_LABELS)),
+            'arm'       => 'required|in:1,2',
+            'household' => 'required|string|max:40',
+            'reason'    => 'required|string|max:100',
+        ]);
+        $label = CohortBNetSelectionService::ARMS[$v['arm']];
+        try {
+            $r = $this->selection->attach($v['suivi'], $v['arm'], $v['household'], 'Rattaché — ' . trim($v['reason']));
+        } catch (\RuntimeException $e) {
+            return $this->back($v['suivi'])->with('error', "{$label} : " . $e->getMessage());
+        }
+        return $this->back($v['suivi'])->with('success',
+            "{$label} : ménage {$v['household']} rattaché à la sélection (hors tirage) — {$r['withdrawn']} moustiquaire(s) retirée(s) comptée(s) dans la cible.");
+    }
+
     /** POST — supprimer la sélection d'un bras pour ce suivi */
     public function reset(Request $request): RedirectResponse
     {

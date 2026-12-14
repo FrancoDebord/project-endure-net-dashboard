@@ -314,7 +314,21 @@ Cette action ne peut pas être annulée depuis l'application.')">
                     @if (count($s['offSelection']))
                         <div class="rounded-lg bg-orange-50 border border-orange-200 px-4 py-2 text-xs text-orange-800">
                             ⚠ {{ count($s['offSelection']) }} ménage(s) de ce bras ont un Form 10 à ce suivi sans être sélectionnés (non comptés dans la cible) :
-                            {{ collect($s['offSelection'])->map(fn($o) => $o['id'] . ' (' . $o['withdrawn'] . ')')->implode(', ') }}
+                            <div class="flex flex-wrap gap-2 mt-1">
+                            @foreach ($s['offSelection'] as $o)
+                                <span class="inline-flex items-center gap-1 bg-white border border-orange-200 rounded px-2 py-0.5">
+                                    <span class="font-mono font-semibold">{{ $o['id'] }}</span> ({{ $o['withdrawn'] }} retirée(s))
+                                    @if ($o['withdrawn'] > 0)
+                                    <form method="POST" action="{{ route('cb.selection.attach') }}" class="inline"
+                                          onsubmit="return askAttach(this, '{{ $o['id'] }}', {{ (int) $o['withdrawn'] }})">
+                                        @csrf <input type="hidden" name="suivi" value="{{ $tp }}"><input type="hidden" name="arm" value="{{ $ak }}">
+                                        <input type="hidden" name="household" value="{{ $o['id'] }}"><input type="hidden" name="reason">
+                                        <button class="btn btn-secondary btn-xs" title="Compter ses moustiquaires retirées dans la cible (hors tirage, motif tracé)">📎 Rattacher</button>
+                                    </form>
+                                    @endif
+                                </span>
+                            @endforeach
+                            </div>
                         </div>
                     @endif
 
@@ -378,6 +392,7 @@ Cette action ne peut pas être annulée depuis l'application.')">
                                 </td>
                                 <td class="text-center text-[11px] text-gray-500">
                                     @if ($r['replaces'])<span class="text-amber-700 font-semibold">Rempl.</span><br><span class="text-[10px]">de <span class="font-mono">{{ $r['replaces'] }}</span></span>
+                                    @elseif ($r['attached'])<span class="text-orange-700 font-semibold" title="{{ $r['attached'] }} — {{ $r['createdAt']?->format('d/m/Y H:i') }}">📎 Rattaché</span><br><span class="text-[10px]">hors tirage</span>
                                     @elseif ($r['targeted'])<span class="text-indigo-700 font-semibold" title="Tirage ciblé : grappe et nombre de moustiquaires choisis">🎯 Ciblé</span>
                                     @else{{ $r['batch'] === 1 ? 'Initial' : 'Compl. ' . ($r['batch'] - 1) }}@endif
                                 </td>
@@ -430,6 +445,20 @@ Cette action ne peut pas être annulée depuis l'application.')">
             + 'Le(s) ménage(s) seront ajoutés à la sélection, à prélever. La sélection existante ne change pas.');
     }
     document.querySelectorAll('form[data-options]').forEach(fillNets);
+
+    // Rattachement d'un ménage visité hors sélection : motif obligatoire (tracé dans la base)
+    function askAttach(form, hh, withdrawn) {
+        const NL = String.fromCharCode(10);
+        const msg = 'Rattacher le ménage ' + hh + ' à la sélection ?' + NL + NL
+            + 'Ses ' + withdrawn + ' moustiquaire(s) retirée(s) seront comptées dans la cible. Ce n\'est pas un tirage :'
+            + ' le ménage est marqué « Rattaché (hors tirage) » avec le motif ci-dessous.' + NL
+            + 'Si la cible est atteinte, des ménages encore à visiter peuvent passer en réserve.' + NL + NL
+            + 'Motif (obligatoire) :';
+        const reason = prompt(msg, 'Visité par erreur à la place d\'un ménage sélectionné');
+        if (reason === null || !reason.trim()) return false;
+        form.querySelector('input[name=reason]').value = reason.trim().slice(0, 100);
+        return true;
+    }
 
     // Remplacement d'un ménage : demande le motif (tracé dans la base ; « Ménage indisponible » par défaut)
     function askReplace(form, hh, pending, place, nets) {

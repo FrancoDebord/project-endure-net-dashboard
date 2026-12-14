@@ -465,6 +465,59 @@ class CohortBNetSelectionService
         return ['picked' => array_column($picked, 'id'), 'poolSize' => count($pool), 'seed' => $seed];
     }
 
+    // ── Rattachement hors tirage ───────────────────────────────────────────
+
+    /**
+     * Rattache à la sélection un ménage du bras visité à ce suivi (Form 10 avec au moins une moustiquaire retirée)
+     * sans avoir été sélectionné : ses moustiquaires retirées comptent alors dans la cible. Ce n'est pas un tirage
+     * (rien n'est ajouté au journal des tirages) : la ligne porte le motif, l'auteur et la date. Ajouté en fin
+     * d'ordre de visite ; la sélection existante n'est pas modifiée (les ménages à visiter peuvent passer en réserve
+     * si la cible est atteinte). Autorisé même sur un tirage verrouillé (ajout uniquement, tracé).
+     * @return array{withdrawn: int}
+     */
+    public function attach(string $tp, string $arm, string $householdId, string $reason): array
+    {
+        $plan = CbSelectionPlan::where(['timepoint' => $tp, 'arm' => $arm])->first();
+        if (!$plan) {
+            throw new \RuntimeException('Aucun tirage pour ce bras à ce suivi : rien à quoi rattacher le ménage.');
+        }
+        $h = $this->context()['households']->get($householdId);
+        if ($h === null || $h['brasKey'] !== $arm) {
+            throw new \RuntimeException("Le ménage {$householdId} n'appartient pas à ce bras.");
+        }
+        $st = $this->tpStatus($tp, $householdId);
+        if ($st['status'] === 'non_visite') {
+            throw new \RuntimeException("Le ménage {$householdId} n'a pas de Form 10 à ce suivi : utiliser le tirage ciblé pour l'ajouter.");
+        }
+        if ($st['withdrawn'] === 0) {
+            throw new \RuntimeException("Le ménage {$householdId} n'a retiré aucune moustiquaire à ce suivi : rien à compter dans la cible.");
+        }
+        $row = CbSelectedHousehold::where(['timepoint' => $tp, 'household_id' => $householdId])->first();
+        if ($row && $row->released_at === null) {
+            throw new \RuntimeException("Le ménage {$householdId} est déjà dans la sélection de ce suivi.");
+        }
+
+        CbSelectedHousehold::updateOrCreate(
+            ['timepoint' => $tp, 'household_id' => $householdId],   // un ménage libéré à ce suivi est réactivé
+            [
+                'plan_id'        => $plan->id,
+                'arm'            => $arm,
+                'rank'           => (int) CbSelectedHousehold::where('plan_id', $plan->id)->max('rank') + 1,
+                'batch'          => 0,
+                'replaces_id'    => null,
+                'attach_reason'  => mb_substr($reason, 0, 120),
+                // moustiquaires effectivement retirées : rien à remplacer
+                'nets_planned'   => min(255, $st['withdrawn']),
+                'released_at'    => null,
+                'release_reason' => null,
+                'released_by'    => null,
+                'created_by'     => auth()->id(),
+            ]
+        );
+
+        return ['withdrawn' => $st['withdrawn']];
+    }
+
     /** Libellé d'un tirage / d'une ligne de sélection : initial, complément, remplacement ou ciblé */
     public static function batchLabel(int $batch, ?string $replaces, bool $targeted, bool $short = false): string
     {
@@ -518,7 +571,9 @@ class CohortBNetSelectionService
                 'releaseReason' => $sel->release_reason,
                 'replaces'    => $sel->replaces_id ? ($hhByRow[$sel->replaces_id] ?? '?') : null,   // ménage remplacé
                 'replacedBy'  => $replacedBy[$sel->id] ?? null,                                     // ménage remplaçant
-                'targeted'    => $sel->batch === 0 && !$sel->replaces_id,                           // tirage ciblé
+                'targeted'    => $sel->batch === 0 && !$sel->replaces_id && !$sel->attach_reason,   // tirage ciblé
+                'attached'    => $sel->attach_reason,                                               // rattaché hors tirage (motif)
+                'createdAt'   => $sel->created_at,
             ];
         }
 

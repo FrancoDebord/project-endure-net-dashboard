@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class CbSelectedHousehold extends Model
 {
     protected $fillable = [
-        'plan_id', 'timepoint', 'arm', 'household_id', 'rank', 'batch', 'replaces_id', 'nets_planned',
+        'plan_id', 'timepoint', 'arm', 'household_id', 'rank', 'batch', 'replaces_id', 'attach_reason', 'nets_planned',
         'released_at', 'release_reason', 'released_by', 'created_by',
     ];
 

@@ -60,7 +60,8 @@ Route::middleware('auth')->group(function () {
     Route::get('/cohorte-b/selection/print',              [CohortBSelectionController::class, 'print'])->name('cb.selection.print');
     Route::post('/cohorte-b/selection/draw',              [CohortBSelectionController::class, 'draw'])->name('cb.selection.draw');
     Route::post('/cohorte-b/selection/targeted',          [CohortBSelectionController::class, 'drawTargeted'])->name('cb.selection.targeted');
-    Route::post('/cohorte-b/selection/complete',          [CohortBSelectionController::class, 'complete'])->name('cb.selection.complete');
+    Route::post('/cohorte-b/selection/attach',            [CohortBSelectionController::class, 'attach'])->name('cb.selection.attach');
+    Route::post('/cohorte-b/selection/complete',         [CohortBSelectionController::class, 'complete'])->name('cb.selection.complete');
     Route::post('/cohorte-b/selection/release',           [CohortBSelectionController::class, 'release'])->name('cb.selection.release');
     Route::post('/cohorte-b/selection/lock',              [CohortBSelectionController::class, 'lock'])->name('cb.selection.lock');
     Route::post('/cohorte-b/selection/reset',             [CohortBSelectionController::class, 'reset'])->name('cb.selection.reset');
