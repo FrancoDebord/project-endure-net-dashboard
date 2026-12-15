@@ -57,6 +57,7 @@ Route::middleware('auth')->group(function () {
     // Cohorte B — sélection aléatoire des ménages pour le prélèvement des moustiquaires
     Route::get('/cohorte-b/selection',                    [CohortBSelectionController::class, 'index'])->name('cb.selection.index');
     Route::get('/cohorte-b/selection/pdf',                [CohortBSelectionController::class, 'pdf'])->name('cb.selection.pdf');
+    Route::get('/cohorte-b/selection/retirees',           [CohortBSelectionController::class, 'withdrawn'])->name('cb.selection.withdrawn');
     Route::get('/cohorte-b/selection/print',              [CohortBSelectionController::class, 'print'])->name('cb.selection.print');
     Route::post('/cohorte-b/selection/draw',              [CohortBSelectionController::class, 'draw'])->name('cb.selection.draw');
     Route::post('/cohorte-b/selection/targeted',          [CohortBSelectionController::class, 'drawTargeted'])->name('cb.selection.targeted');

@@ -159,6 +159,43 @@ class CohortBSelectionController extends Controller
         return $pdf->download($name);
     }
 
+    /**
+     * GET /cohorte-b/selection/retirees?suivi=suivi6[&arm=1][&format=csv] — moustiquaires retirées à ce suivi, par bras
+     * (code, ménage, village, infos du Form 10).
+     */
+    public function withdrawn(Request $request): View|\Symfony\Component\HttpFoundation\StreamedResponse
+    {
+        set_time_limit(300);
+        $tp   = $this->validTp($request->query('suivi'));
+        $arms = collect($this->selection->withdrawnNets($tp))
+            ->when(in_array($request->query('arm'), ['1', '2'], true), fn($c) => $c->only([$request->query('arm')]));
+
+        if ($request->query('format') !== 'csv') {
+            return view('cohort-b-withdrawn', ['tp' => $tp, 'suivis' => CohortBFollowUpService::FU_B_LABELS, 'arms' => $arms->all()]);
+        }
+
+        $suivi = CohortBFollowUpService::FU_B_LABELS[$tp];
+        $name  = 'cohorteB-moustiquaires-retirees_' . str_replace(' ', '', $suivi)
+            . ($arms->count() === 1 ? '_bras' . $arms->keys()->first() : '') . '_' . now()->format('Y-m-d') . '.csv';
+        $yn = fn($v) => $v === '1' ? 'Oui' : ($v === '0' ? 'Non' : '');
+
+        return response()->streamDownload(function () use ($arms, $suivi, $yn) {
+            $out = fopen('php://output', 'w');
+            fwrite($out, "\xEF\xBB\xBF");
+            fputcsv($out, ['Suivi', 'Bras', 'Code moustiquaire', 'Ménage', 'Village', 'Grappe', 'DAG', 'Chef de ménage', 'Date de visite', 'Agent',
+                'Emplacement', 'Utilisée la nuit dernière', 'Usage sur 7 nuits', 'Utilisateur principal', 'Déjà lavée', 'Lavages (6 mois)',
+                'Code de remplacement', 'Sélection'], ';');
+            foreach ($arms as $a) {
+                foreach ($a['rows'] as $r) {
+                    fputcsv($out, [$suivi, $a['label'], $r['code'], $r['hh'], $r['village'], $r['cluster'], $r['dag'], $r['chef'], $r['date'], $r['agent'],
+                        $r['location'], $yn($r['used']), $r['use7'], $r['mainUser'] ?? '', $yn($r['washed']), $r['washCount'] ?? '',
+                        $r['replacement'], $r['selection']], ';');
+                }
+            }
+            fclose($out);
+        }, $name, ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
     /** POST — tirage initial */
     public function draw(Request $request): RedirectResponse
     {
@@ -288,7 +325,7 @@ class CohortBSelectionController extends Controller
             return $this->back($v['suivi'])->with('error', $e->getMessage());
         }
         return $this->back($v['suivi'])->with('success', CohortBNetSelectionService::ARMS[$v['arm']]
-            . ' : tirage verrouillé. Les ménages sélectionnés ne peuvent plus être libérés ni supprimés.');
+            . ' : tirage verrouillé. Les ménages sélectionnés ne peuvent plus être libérés, remplacés ni supprimés.');
     }
 
     /** POST — libérer un ménage */

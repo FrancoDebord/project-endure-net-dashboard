@@ -212,7 +212,7 @@ class CohortBNetSelectionService
         return ['households' => count($picked), 'nets' => $nets, 'poolSize' => count($pool), 'seed' => $seed];
     }
 
-    /** Refuse toute réinitialisation / libération / nouveau tirage sur un tirage verrouillé */
+    /** Refuse toute réinitialisation / libération / remplacement / nouveau tirage sur un tirage verrouillé */
     private static function assertUnlocked(?CbSelectionPlan $plan, string $action): void
     {
         if ($plan && $plan->isLocked()) {
@@ -338,11 +338,12 @@ class CohortBNetSelectionService
      * Un ménage visité qui n'a pas donné toutes les moustiquaires attendues (Form 10a « suivi non fait », Form 10
      * sans retrait, ou retrait partiel) peut aussi être remplacé « sur mesure » : le remplaçant est choisi avec le
      * nombre de moustiquaires manquantes. Le ménage visité reste « visité » (fiches REDCap conservées), non libéré.
-     * Autorisé même sur un tirage verrouillé : le remplacement est tracé (motif, auteur, graine).
+     * Refusé sur un tirage verrouillé : la liste des ménages est alors définitive.
      * @return array{replacement: string, nets: int, wanted: int, exact: bool, poolSize: int, seed: int, released: bool}
      */
     public function replace(CbSelectedHousehold $row, string $reason, ?int $seed = null): array
     {
+        self::assertUnlocked($row->plan, 'remplacement d\'un ménage');
         $st      = $this->tpStatus($row->timepoint, $row->household_id);
         $visited = $st['status'] !== 'non_visite';
         $need    = $this->replaceNeed($row, $st, $this->context()['households']->get($row->household_id));
@@ -670,6 +671,46 @@ class CohortBNetSelectionService
                 'state'    => $plans->has($arm) ? $this->armState($plans[$arm]) : null,
             ];
         }
+        return $out;
+    }
+
+    /**
+     * Moustiquaires réellement retirées à ce suivi (Form 10 : retrait = Oui), par bras, avec le ménage
+     * (village, grappe, chef) et sa place dans la sélection (tiré, remplaçant, ciblé, rattaché ou hors sélection).
+     * @return array<string, array{label: string, color: string, rows: array}>
+     */
+    public function withdrawnNets(string $tp): array
+    {
+        $ctx  = $this->context();
+        $sels = CbSelectedHousehold::where('timepoint', $tp)->whereNull('released_at')->get()->keyBy('household_id');
+
+        $out = [];
+        foreach (self::ARMS as $arm => $label) {
+            $out[$arm] = ['label' => $label, 'color' => self::ARM_COLORS[$arm], 'rows' => []];
+        }
+        foreach ($ctx['timepoints'][$tp]['netRows'] ?? [] as $r) {
+            if (empty($r['withdrawn']) || !isset($out[$r['brasKey']])) continue;
+            $h   = $ctx['households']->get($r['hh'], []);
+            $sel = $sels->get($r['hh']);
+            $out[$r['brasKey']]['rows'][] = $r + [
+                'village'   => $h['village'] ?? '',
+                'cluster'   => $h['cluster'] ?? '',
+                'dag'       => $h['dagLabel'] ?? '',
+                'chef'      => $h['chef'] ?? '',
+                'selection' => match (true) {
+                    $sel === null              => 'Hors sélection',
+                    $sel->attach_reason !== null => 'Rattaché',
+                    $sel->replaces_id !== null => 'Remplaçant',
+                    $sel->batch === 0          => 'Ciblé',
+                    $sel->batch === 1          => 'Tirage initial',
+                    default                    => 'Complément ' . ($sel->batch - 1),
+                },
+            ];
+        }
+        foreach ($out as &$a) {
+            usort($a['rows'], fn($x, $y) => [$x['village'], $x['cluster'], $x['hh'], $x['code']] <=> [$y['village'], $y['cluster'], $y['hh'], $y['code']]);
+        }
+        unset($a);
         return $out;
     }
 

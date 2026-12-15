@@ -55,6 +55,7 @@
         <div class="flex gap-2">
             <a href="{{ route('cb.selection.index', ['suivi' => $tp, 'refresh' => 1]) }}" class="btn bg-white/15 hover:bg-white/25 border border-white/30"
                title="Recharger les Form 10 depuis REDCap pour mettre à jour les moustiquaires prélevées">⟳ Actualiser REDCap</a>
+            <a href="{{ route('cb.selection.withdrawn', ['suivi' => $tp]) }}" class="btn bg-white/15 hover:bg-white/25 border border-white/30">Moustiquaires retirées</a>
             <a href="{{ route('suivi-b.menages', ['suivi' => $tp]) }}" class="btn bg-white/15 hover:bg-white/25 border border-white/30">Suivi des ménages</a>
             <a href="{{ route('dashboard') }}" class="btn bg-white/15 hover:bg-white/25 border border-white/30">← Dashboard</a>
         </div>
@@ -156,7 +157,7 @@
         @php
             $s = $a['state'];
             $hasRows = $s && count($s['rows']) > 0;   // plan conservé après réinitialisation, mais sans ménage
-            $locked  = $hasRows && $s['lockedAt'];      // tirage définitif : ni réinitialisation ni libération
+            $locked  = $hasRows && $s['lockedAt'];      // tirage définitif : ni réinitialisation, ni libération, ni remplacement
         @endphp
         <section class="card overflow-hidden" style="border-top:5px solid {{ $a['color'] }}">
             <div class="px-5 py-4 flex flex-wrap items-center justify-between gap-3 border-b border-gray-100">
@@ -182,7 +183,7 @@
                     <form method="POST" action="{{ route('cb.selection.lock') }}"
                           onsubmit="return confirm('Verrouiller DÉFINITIVEMENT le tirage {{ $a['label'] }} du suivi {{ $suiviLabel }} ?
 
-Il ne sera plus possible de réinitialiser la sélection ni de libérer des ménages. Seul l'ajout de ménages (Compléter / Réserve) restera possible.
+Il ne sera plus possible de réinitialiser la sélection, de libérer ni de remplacer des ménages. Seul l'ajout de ménages (Compléter / Réserve) restera possible.
 
 Cette action ne peut pas être annulée depuis l'application.')">
                         @csrf <input type="hidden" name="suivi" value="{{ $tp }}"><input type="hidden" name="arm" value="{{ $ak }}">
@@ -228,7 +229,7 @@ Cette action ne peut pas être annulée depuis l'application.')">
                     @if ($locked)
                         <div class="rounded-lg bg-gray-100 border border-gray-300 px-4 py-2 text-xs text-gray-700">
                             🔒 Tirage <b>verrouillé</b> le {{ $s['lockedAt']->format('d/m/Y H:i') }} par {{ $s['lockedBy'] }} :
-                            la sélection ne peut plus être réinitialisée et aucun ménage ne peut être libéré. Seul l'ajout de ménages (compléter / réserve) reste possible.
+                            la sélection ne peut plus être réinitialisée et aucun ménage ne peut être libéré ni remplacé. Seul l'ajout de ménages (compléter / réserve) reste possible.
                         </div>
                     @endif
                     @if ($s['reached'])
@@ -403,7 +404,7 @@ Cette action ne peut pas être annulée depuis l'application.')">
                                         @csrf <button class="btn btn-secondary btn-xs">Libérer</button>
                                     </form>
                                     @endif
-                                    @if (!$r['replacedBy'] && $mode)
+                                    @if (!$r['replacedBy'] && $mode && !$locked)
                                     <form method="POST" action="{{ route('cb.selection.replace-one', $r['rowId']) }}" class="inline"
                                           onsubmit="return askReplace(this, '{{ $r['id'] }}', '{{ $mode }}', '{{ addslashes($r['cluster'] ?? ($r['village'] ?? '')) }}', {{ (int) ($r['state'] === 'visited' ? $r['shortfall'] : $r['netsAvailable']) }})">
                                         @csrf <input type="hidden" name="reason">

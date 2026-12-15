@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Cache;
  */
 class CohortBFollowUpService
 {
-    public const COMPUTED_CACHE_KEY = 'cohortB.followup.computed.v5';
+    public const COMPUTED_CACHE_KEY = 'cohortB.followup.computed.v6';
 
     /** Code de cb_followup_event par suivi */
     public const FU_B_CODES  = ['suivi6' => '1', 'suivi12' => '2', 'suivi18' => '3', 'suivi24' => '4', 'suivi36' => '5'];
@@ -279,6 +279,8 @@ class CohortBFollowUpService
                 'used'     => $r['itn_used_last_night'] ?? '',
                 'use7'     => self::USE_7N[$r['itn_use_lastweek'] ?? ''] ?? '',
                 'washed'   => $r['fwb_itn_ever_washed'] ?? '',
+                'washCount'=> $r['fwb_itn_wash_count_6m'] ?? '',
+                'mainUser' => self::MAIN_USER[$r['itn_main_user'] ?? ''] ?? '',
                 'seen'     => self::isSeen($r),
                 'withdrawn'=> self::isWithdrawn($r),
                 'replacement' => self::replCode($r),
