@@ -22,3 +22,6 @@
 Homestead.json
 Homestead.yaml
 Thumbs.db
+
+# Identifiants propres à chaque poste / serveur : jamais envoyés sur GitHub
+/config/database.php
