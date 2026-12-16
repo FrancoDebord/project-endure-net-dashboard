@@ -416,9 +416,10 @@
             </select>
             @if ($querySev || $queryCode)<a href="{{ route('accumulation.index', ['tab' => 'queries']) }}" class="btn btn-secondary">Réinitialiser</a>@endif
         </form>
+        @if (!empty($tabletError))<p class="text-xs text-amber-700 mb-2">{{ $tabletError }}</p>@endif
         <div class="overflow-x-auto">
         <table class="tbl">
-            <thead><tr><th>Code</th><th>Sévérité</th><th>Ménage</th><th>Problème</th><th>Détail</th><th>Date visite</th><th>Binôme</th><th>ID Kobo</th></tr></thead>
+            <thead><tr><th>Code</th><th>Sévérité</th><th>Ménage</th><th>Problème</th><th>Détail</th><th>Date visite</th><th>Binôme</th><th title="Déduite des saisies REDCap du binôme au suivi 6 mois">Tablette</th><th>ID Kobo</th></tr></thead>
             <tbody>
             @forelse ($queries as $qq)
                 <tr class="align-top">
@@ -429,10 +430,11 @@
                     <td class="text-gray-600 max-w-xl">{{ $qq['detail'] }}</td>
                     <td>{{ $qq['date'] }}</td>
                     <td class="text-gray-500">{{ $qq['binome'] }}</td>
+                    <td class="font-mono font-semibold whitespace-nowrap">{{ ($qq['tablet'] ?? '') ?: '—' }}</td>
                     <td class="text-gray-400 font-mono">{{ $qq['subId'] }}</td>
                 </tr>
             @empty
-                <tr><td colspan="8" class="text-center text-gray-400 py-8">Aucune query.</td></tr>
+                <tr><td colspan="9" class="text-center text-gray-400 py-8">Aucune query.</td></tr>
             @endforelse
             </tbody>
         </table>

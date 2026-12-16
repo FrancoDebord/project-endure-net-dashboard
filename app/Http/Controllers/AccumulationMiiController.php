@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Services\AccumulationMiiService;
 use App\Services\AccumulationThemes;
+use App\Services\TabletActivityReport;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\View\View;
@@ -66,9 +67,18 @@ class AccumulationMiiController extends Controller
         if ($tab === 'queries') {
             $sev  = (string) $request->query('severity', '');
             $code = (string) $request->query('code', '');
-            $view['queries'] = collect($data['queries'])
+            $queries = collect($data['queries'])
                 ->when($sev !== '',  fn($c) => $c->where('severity', $sev))
                 ->when($code !== '', fn($c) => $c->where('code', $code))->values();
+            // Tablette du binôme (le formulaire Kobo n'en a pas : déduite des saisies REDCap du suivi 6 mois)
+            try {
+                $tabletOf = app(TabletActivityReport::class)->accumulationTabletResolver();
+                $queries  = $queries->map(fn($qq) => $qq + ['tablet' => $qq['binome'] !== '' ? ($tabletOf($qq['binome'], substr((string) $qq['date'], 0, 10)) ?? '') : '']);
+            } catch (\Throwable $e) {
+                report($e);
+                $view['tabletError'] = 'Tablettes indisponibles (REDCap injoignable) : ' . $e->getMessage();
+            }
+            $view['queries'] = $queries;
             $view['querySev']  = $sev;
             $view['queryCode'] = $code;
             $view['queryCodes'] = AccumulationMiiService::QUERY_CODES;

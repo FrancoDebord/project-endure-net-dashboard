@@ -9,6 +9,7 @@
         <div class="xl:w-72 shrink-0">
             <p class="section-title mb-1">📄 Rapport d'activité des agents — Suivi 6 mois</p>
             <p class="text-xs text-gray-500">Journalier ou par période · par agent, par jour et par village · Cohortes A, B et Accumulation MII. À imprimer ou partager en PDF.</p>
+            <a href="{{ route('suivis.rapport-tablettes') }}" class="inline-block mt-1 text-xs font-semibold hover:underline" style="color:var(--red)">→ Rapport par tablette (binôme), tous les suivis</a>
         </div>
         <div class="flex flex-wrap items-end gap-3 flex-1">
             <label class="text-xs text-gray-600">Du

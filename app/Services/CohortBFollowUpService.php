@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Cache;
  */
 class CohortBFollowUpService
 {
-    public const COMPUTED_CACHE_KEY = 'cohortB.followup.computed.v6';
+    public const COMPUTED_CACHE_KEY = 'cohortB.followup.computed.v7';
 
     /** Code de cb_followup_event par suivi */
     public const FU_B_CODES  = ['suivi6' => '1', 'suivi12' => '2', 'suivi18' => '3', 'suivi24' => '4', 'suivi36' => '5'];
@@ -239,6 +239,9 @@ class CohortBFollowUpService
                 'netsWithdrawn'=> $f10->filter(fn($r) => self::isWithdrawn($r))->count(),
                 'notDoneReason'=> ($a['fub_done'] ?? '') === '0' ? (self::NOTDONE_10A[$a['fub_notdone_reason'] ?? ''] ?? '') : '',
                 'form10a'      => !empty($a),
+                // binôme : tablette déclarée dans le Form 10a (Q02 Utilisateur) ; date de visite du Form 10a
+                'tablet'       => strtolower(trim($a['fub_user'] ?? '')),
+                'visitDate'    => ($a['fub_date'] ?? '') ?: ($f10->pluck('fw_cb_date_visit')->filter()->sort()->first() ?? ''),
             ];
         })->values();
 

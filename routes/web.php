@@ -72,6 +72,9 @@ Route::middleware('auth')->group(function () {
 
     // Suivi 6 mois — rapport d'activité des agents de terrain (journalier ou par période)
     Route::get('/suivi-6-mois/rapport-agents', [RapportAgentsController::class, 'show'])->name('suivi6.rapport-agents');
+    // Suivis A et B — rapport d'activité journalier par binôme (tablette), PDF par tablette
+    Route::get('/suivis/rapport-tablettes',        [\App\Http\Controllers\RapportTablettesController::class, 'index'])->name('suivis.rapport-tablettes');
+    Route::get('/suivis/rapport-tablettes/pdf',    [\App\Http\Controllers\RapportTablettesController::class, 'pdf'])->name('suivis.rapport-tablettes.pdf');
     Route::get('/suivi-6-mois/rapport-synthese', [RapportAgentsController::class, 'synthese'])->name('suivi6.rapport-synthese');
 
     // Suivi 6 mois — formulaire Kobo « Accumulation, stockage et utilisation des MII »
