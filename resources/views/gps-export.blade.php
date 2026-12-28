@@ -31,6 +31,7 @@
         .grp-section { display:none; }
         .grp-section.active { display:block; }
     </style>
+    @include('partials.responsive')
 </head>
 <body class="min-h-screen">
 

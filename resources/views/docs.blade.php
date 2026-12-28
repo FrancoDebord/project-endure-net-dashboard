@@ -32,11 +32,13 @@
         .nav-link.active { background: #FEE2E2; color: #C41230; font-weight: 600; }
         .nav-section { font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: #9CA3AF; padding: 12px 10px 4px; }
     </style>
+    @include('partials.responsive')
+    <style>@media screen and (max-width:767px) { .prose table { display:block; overflow-x:auto; } }</style>
 </head>
 <body>
 
 {{-- Top bar --}}
-<header class="sticky top-0 z-50 bg-white border-b border-gray-200 shadow-sm">
+<header class="header-fixed sticky top-0 z-50 bg-white border-b border-gray-200 shadow-sm">
     <div class="max-w-7xl mx-auto px-6 h-14 flex items-center justify-between gap-4">
         <div class="flex items-center gap-3">
             <div style="background:linear-gradient(135deg,#8B0D21,#C41230)" class="rounded-xl p-2">
@@ -92,7 +94,7 @@
 
     {{-- Main content --}}
     <main class="flex-1 min-w-0">
-        <div class="bg-white rounded-xl border border-gray-200 shadow-sm p-8 prose">
+        <div class="bg-white rounded-xl border border-gray-200 shadow-sm p-4 sm:p-8 prose">
 
             {{-- Hero --}}
             <div class="mb-8 p-5 rounded-xl" style="background:linear-gradient(135deg,#8B0D21,#C41230)">

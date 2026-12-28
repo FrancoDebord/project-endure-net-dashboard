@@ -24,6 +24,7 @@
         .tag-off { background:#FFEDD5; color:#C2410C; border-color:#FED7AA; }
         @media print { header, nav, .no-print { display:none !important; } .card { box-shadow:none; } body { background:#fff; } }
     </style>
+    @include('partials.responsive')
 </head>
 <body>
 @php

@@ -84,6 +84,7 @@
             height: auto;
         }
     </style>
+    @include('partials.responsive')
 </head>
 <body>
 

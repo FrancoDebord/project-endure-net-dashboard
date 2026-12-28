@@ -88,6 +88,7 @@
             color:#1A1A1A; border-left:4px solid var(--red); padding-left:.6rem; margin-bottom:.8rem;
         }
     </style>
+    @include('partials.responsive')
 </head>
 <body class="min-h-screen">
 
@@ -173,7 +174,7 @@
             <div class="prog mb-3">
                 <div class="prog-fill bg-emerald-500" style="width:{{ $stats['ua_rate'] }}%"></div>
             </div>
-            <div class="grid grid-cols-5 gap-2 text-center">
+            <div class="grid grid-cols-3 sm:grid-cols-5 gap-2 text-center">
                 <div class="bg-slate-50 rounded-lg p-2">
                     <div class="text-lg font-extrabold text-slate-700">{{ $stats['ua_total'] }}</div>
                     <div class="text-xs text-slate-400 mt-0.5">Total</div>
@@ -208,7 +209,7 @@
             <div class="prog mb-3">
                 <div class="prog-fill bg-blue-500" style="width:{{ $stats['ae_rate'] }}%"></div>
             </div>
-            <div class="grid grid-cols-5 gap-2 text-center">
+            <div class="grid grid-cols-3 sm:grid-cols-5 gap-2 text-center">
                 <div class="bg-slate-50 rounded-lg p-2">
                     <div class="text-lg font-extrabold text-slate-700">{{ $stats['ae_total'] }}</div>
                     <div class="text-xs text-slate-400 mt-0.5">Sélectionnés</div>
@@ -339,7 +340,7 @@
                     ({{ $households->total() }} ménage{{ $households->total() > 1 ? 's' : '' }})
                 </span>
             </div>
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
                 <a href="{{ route('acceptabilite.pdf', request()->only(['arm','cluster','ua_status','ae_status','visit_status','household_type','search','tablet'])) }}"
                    class="flex items-center gap-1.5 text-xs bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 px-3 py-1.5 rounded-lg font-medium transition">
                     <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">

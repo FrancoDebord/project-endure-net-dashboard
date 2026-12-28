@@ -12,7 +12,7 @@
                     <p class="text-xs text-gray-500">Suivis à 6, 12, 24 et 36 mois. Formulaires remplis dans chaque ménage de la Cohorte A :</p>
                 </div>
                 <a href="{{ route('suivi-a.menages') }}"
-                   class="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-white whitespace-nowrap shrink-0"
+                   class="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-white sm:whitespace-nowrap sm:shrink-0"
                    style="background:var(--red)">
                     Suivi des ménages &amp; listes PDF par DAG →
                 </a>

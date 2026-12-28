@@ -39,7 +39,7 @@
                     <span class="text-xs font-semibold text-gray-500">{{ $armSelected }} ménages sélectionnés</span>
                 </div>
                 {{-- Ligne 1 : funnel ménages --}}
-                <div class="grid grid-cols-4 divide-x divide-gray-100">
+                <div class="grid grid-cols-2 sm:grid-cols-4 divide-x divide-gray-100">
                     <div class="p-4 text-center">
                         <p class="text-xs text-gray-400 uppercase tracking-wide leading-tight mb-2">Sélectionnés</p>
                         <p class="text-2xl font-extrabold text-gray-700">{{ $armSelected }}</p>
@@ -286,12 +286,12 @@
                 $g2Avg = ($aeByArm['G2']['avgNetUsers'] ?? 0);
             @endphp
             {{-- Net-level KPIs --}}
-            <div class="grid grid-cols-2 divide-x divide-gray-100 bg-gray-50 border-b border-gray-100">
+            <div class="grid grid-cols-1 xl:grid-cols-2 divide-y xl:divide-y-0 xl:divide-x divide-gray-100 bg-gray-50 border-b border-gray-100">
                 @foreach ([
                     ['PERMANET DUAL', '#C41230', $pdNet, $pdAvg, ($aeByArm['PD']['anySymptom'] ?? 0)],
                     ['INTERCEPTOR G2','#374151', $g2Net, $g2Avg, ($aeByArm['G2']['anySymptom'] ?? 0)],
                 ] as [$lbl, $col, $nets, $avg, $anySym])
-                <div class="p-4 flex items-center gap-4">
+                <div class="p-4 flex flex-wrap items-center gap-4">
                     <div class="text-center px-3">
                         <p class="text-xs text-gray-400">Filets évalués</p>
                         <p class="text-2xl font-extrabold" style="color:{{ $col }}">{{ $nets }}</p>

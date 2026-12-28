@@ -21,13 +21,13 @@
                     <span class="text-xs font-bold uppercase tracking-widest px-2.5 py-1 rounded-full badge-red">
                         Bras 1 · PERMANET DUAL
                     </span>
-                    <div class="grid grid-cols-3 gap-6 mt-4">
+                    <div class="grid grid-cols-3 gap-3 sm:gap-6 mt-4">
                         <div><p class="text-xs text-gray-400 uppercase tracking-wide mb-1">Visités</p>
-                            <p class="text-4xl font-black" style="color:var(--red)">{{ $bras1['total'] }}</p></div>
+                            <p class="text-2xl sm:text-4xl font-black" style="color:var(--red)">{{ $bras1['total'] }}</p></div>
                         <div><p class="text-xs text-gray-400 uppercase tracking-wide mb-1">Consentis</p>
-                            <p class="text-4xl font-black text-green-600">{{ $bras1['consented'] }}</p></div>
+                            <p class="text-2xl sm:text-4xl font-black text-green-600">{{ $bras1['consented'] }}</p></div>
                         <div><p class="text-xs text-gray-400 uppercase tracking-wide mb-1">Taux</p>
-                            <p class="text-4xl font-black text-gray-700">{{ $rate1 }}<span class="text-xl">%</span></p></div>
+                            <p class="text-2xl sm:text-4xl font-black text-gray-700">{{ $rate1 }}<span class="text-xl">%</span></p></div>
                     </div>
                     <div class="prog mt-3"><div class="prog-fill" style="width:{{ $rate1 }}%;background:var(--red)"></div></div>
                 </div>
@@ -39,13 +39,13 @@
                     <span class="text-xs font-bold uppercase tracking-widest px-2.5 py-1 rounded-full badge-gray">
                         Bras 2 · INTERCEPTOR G2
                     </span>
-                    <div class="grid grid-cols-3 gap-6 mt-4">
+                    <div class="grid grid-cols-3 gap-3 sm:gap-6 mt-4">
                         <div><p class="text-xs text-gray-400 uppercase tracking-wide mb-1">Visités</p>
-                            <p class="text-4xl font-black text-gray-800">{{ $bras2['total'] }}</p></div>
+                            <p class="text-2xl sm:text-4xl font-black text-gray-800">{{ $bras2['total'] }}</p></div>
                         <div><p class="text-xs text-gray-400 uppercase tracking-wide mb-1">Consentis</p>
-                            <p class="text-4xl font-black text-green-600">{{ $bras2['consented'] }}</p></div>
+                            <p class="text-2xl sm:text-4xl font-black text-green-600">{{ $bras2['consented'] }}</p></div>
                         <div><p class="text-xs text-gray-400 uppercase tracking-wide mb-1">Taux</p>
-                            <p class="text-4xl font-black text-gray-700">{{ $rate2 }}<span class="text-xl">%</span></p></div>
+                            <p class="text-2xl sm:text-4xl font-black text-gray-700">{{ $rate2 }}<span class="text-xl">%</span></p></div>
                     </div>
                     <div class="prog mt-3"><div class="prog-fill" style="width:{{ $rate2 }}%;background:#374151"></div></div>
                 </div>

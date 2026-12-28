@@ -38,6 +38,7 @@
         .bar { background:#E2E8F0; border-radius:9999px; height:.7rem; overflow:hidden; display:flex; }
         .striped { background-image:repeating-linear-gradient(45deg,rgba(255,255,255,.45) 0 4px,transparent 4px 8px); }
     </style>
+    @include('partials.responsive')
 </head>
 <body>
 @php

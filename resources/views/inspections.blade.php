@@ -36,6 +36,7 @@
             header { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
         }
     </style>
+    @include('partials.responsive')
 </head>
 <body>
 
@@ -237,7 +238,7 @@
                         class="px-3 py-1.5 text-sky-700 hover:bg-sky-50 border-l border-slate-200 transition">IG2 uniquement</button>
             </div>
 
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
                 <a href="{{ route('inspections.charts.excel') }}"
                    class="flex items-center gap-1.5 text-xs bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 rounded-lg text-white font-medium transition">
                     <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -478,7 +479,7 @@
                     <span id="footer-count" class="text-xs text-slate-400">{{ $total }} soumissions</span>
 
                     {{-- Contrôles de pagination --}}
-                    <div id="pagination-bar" class="flex items-center gap-2">
+                    <div id="pagination-bar" class="flex flex-wrap items-center gap-2">
                         <select id="page-size-select" onchange="changePageSize(this.value)"
                                 class="border border-slate-200 rounded-lg px-2 py-1.5 text-xs text-slate-600 focus:outline-none focus:ring-1 focus:ring-slate-300">
                             <option value="25">25 / page</option>

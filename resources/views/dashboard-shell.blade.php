@@ -141,14 +141,15 @@
         }
         .side-backdrop { display: none; position: fixed; inset: 57px 0 0 0; background: rgba(15,23,42,.35); z-index: 44; }
     </style>
+    @include('partials.responsive')
 </head>
 <body class="min-h-screen">
 
 {{-- ══════════════════ HEADER ══════════════════ --}}
 <header style="background:linear-gradient(135deg,#8B0D21 0%,#C41230 60%,#D91B35 100%)"
-        class="text-white shadow-lg sticky top-0 z-50">
+        class="header-fixed text-white shadow-lg sticky top-0 z-50">
     <div class="px-4 lg:px-6 py-3 flex items-center justify-between gap-4" style="min-height:57px">
-        <div class="flex items-center gap-3">
+        <div class="flex items-center gap-3 min-w-0">
             <button type="button" class="lg:hidden p-1.5 rounded-lg hover:bg-white/15" aria-label="Menu"
                     onclick="document.body.classList.toggle('side-open')">
                 <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
@@ -156,7 +157,7 @@
             <div class="bg-white rounded-lg p-1.5 flex-shrink-0">
                 <img src="/icons/icon.svg" alt="AIRID" class="w-7 h-7">
             </div>
-            <div>
+            <div class="min-w-0">
                 <h1 class="text-base font-extrabold leading-tight tracking-wide">
                     {{ $projectInfo['project_title'] ?? 'ENDURE-Net Dashboard' }}
                 </h1>
@@ -175,7 +176,7 @@
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                               d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
                     </svg>
-                    Actualiser
+                    <span class="hidden sm:inline">Actualiser</span>
                 </button>
             </form>
             <form method="POST" action="{{ route('logout') }}">

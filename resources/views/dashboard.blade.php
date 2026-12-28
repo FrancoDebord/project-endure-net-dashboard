@@ -112,6 +112,7 @@
         .suivi-tp-panel      { display: none; }
         .suivi-tp-panel.active { display: block; }
     </style>
+    @include('partials.responsive')
 </head>
 <body class="min-h-screen">
 

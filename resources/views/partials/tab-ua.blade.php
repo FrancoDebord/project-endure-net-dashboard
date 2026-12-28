@@ -90,7 +90,7 @@
                     <span class="text-xs font-bold uppercase tracking-widest" style="color:{{ $armColor }}">{{ $armLabel }}</span>
                     <span class="text-xs font-semibold text-gray-500">{{ $armPresent }} présents / {{ $armN }} visités</span>
                 </div>
-                <div class="grid grid-cols-5 divide-x divide-gray-100">
+                <div class="grid grid-cols-2 sm:grid-cols-5 divide-x divide-gray-100">
                     @foreach ([
                         ['Aiment', $armData['like'] ?? 0],
                         ['Satisfaits', $armData['satisfied'] ?? 0],

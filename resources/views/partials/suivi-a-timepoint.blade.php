@@ -151,11 +151,11 @@
             <canvas id="tdChart-{{ $tk }}" role="img" aria-label="Nombre de visites par tablette et par jour"></canvas>
         </div>
         {{-- Vue tableau accessible (lecteurs d'écran) --}}
-        <table class="sr-only">
+        <div class="sr-only"><table>
             <caption>Visites par tablette et par jour</caption>
             <thead><tr><th>Tablette</th>@foreach ($tdChart['days'] as $day)<th>{{ $day['label'] }}</th>@endforeach<th>Total</th></tr></thead>
             <tbody>@foreach ($td['rows'] as $r)<tr><th>{{ strtoupper($r['tablet']) }}</th>@foreach ($r['counts'] as $v)<td>{{ $v }}</td>@endforeach<td>{{ $r['total'] }}</td></tr>@endforeach</tbody>
-        </table>
+        </table></div>
     </div>
     <script>
     (function () {
@@ -458,7 +458,7 @@
 @endphp
 <section class="card overflow-hidden">
     <details>
-        <summary class="px-5 py-3 cursor-pointer section-title flex items-center gap-2">
+        <summary class="px-5 py-3 cursor-pointer section-title flex flex-wrap items-center gap-2">
             Alertes de cohérence
             <span class="text-xs font-bold px-2 py-0.5 rounded-full bg-red-50 text-red-700">{{ count($d['alerts']) }}</span>
             @foreach ($arms as $bk => $a)
@@ -471,7 +471,7 @@
             {!! $bk !== '' ? $armHeader($bk, $arms[$bk], $grp->count() . ' alerte(s)') : '<div class="px-5 py-2 bg-gray-50 border-y border-gray-100 text-xs font-bold uppercase tracking-wide text-gray-700">Hors Cohorte A <span class="font-normal normal-case text-gray-400">' . $grp->count() . ' alerte(s)</span></div>' !!}
             <ul class="divide-y divide-gray-50 text-sm">
                 @foreach ($grp as $al)
-                <li class="px-5 py-2 flex items-start gap-3">
+                <li class="px-5 py-2 flex flex-wrap sm:flex-nowrap items-start gap-x-3 gap-y-1">
                     <span class="mt-0.5 text-[10px] font-bold uppercase px-1.5 py-0.5 rounded {{ $al['type'] === 'critical' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700' }}">{{ $al['type'] === 'critical' ? 'Critique' : 'Attention' }}</span>
                     <span class="font-mono text-xs text-gray-700 whitespace-nowrap">{{ $al['hh'] }}</span>
                     <span class="text-xs text-gray-600">{{ $al['msg'] }}</span>

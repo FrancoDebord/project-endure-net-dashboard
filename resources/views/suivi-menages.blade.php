@@ -36,6 +36,7 @@
         .tp-tab { padding:.6rem 1.1rem; font-size:.8rem; font-weight:700; color:#64748B; border-bottom:3px solid transparent; }
         .tp-tab.active { color:var(--red); border-color:var(--red); }
     </style>
+    @include('partials.responsive')
 </head>
 <body>
 @php

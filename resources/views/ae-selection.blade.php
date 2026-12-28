@@ -113,6 +113,7 @@
         .sticky-header { position:sticky; top:0; z-index:20; }
         @media print { .no-print { display:none !important; } }
     </style>
+    @include('partials.responsive')
 </head>
 <body class="min-h-screen">
 

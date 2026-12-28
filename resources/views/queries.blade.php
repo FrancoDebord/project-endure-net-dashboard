@@ -36,6 +36,7 @@
             .badge-crit, .badge-warn, .badge-info { -webkit-print-color-adjust:exact; print-color-adjust:exact; }
         }
     </style>
+    @include('partials.responsive')
 </head>
 <body>
 
@@ -419,7 +420,7 @@
         </div>
 
         <div class="px-5 py-3 border-t border-gray-100 flex items-center justify-between flex-wrap gap-2 no-print">
-            <div class="flex items-center gap-3 text-xs text-gray-400">
+            <div class="flex flex-wrap items-center gap-3 text-xs text-gray-400">
                 <span><span id="visible-count">{{ $queries->count() }}</span> / {{ $queries->count() }} affichées</span>
                 <span class="text-gray-300">·</span>
                 <span id="selection-count" class="font-semibold" style="color:var(--red)"></span>

@@ -24,6 +24,7 @@
         .pill { border-radius:.4rem; padding:.15rem .5rem; font-size:.68rem; font-weight:700; white-space:nowrap; }
         .pa { background:#FEF3C7; color:#92400E; } .pb { background:#DBEAFE; color:#1E3A5F; } .pk { background:#EDE9FE; color:#5B21B6; }
     </style>
+    @include('partials.responsive')
 </head>
 <body>
 @php
@@ -101,7 +102,7 @@
             @forelse ($tablets as $t)
                 @php $m = $t['total']; @endphp
                 <tr>
-                    <td class="text-left font-mono font-semibold"><a href="{{ route('suivis.rapport-tablettes', $base + ['tablet' => $t['tablet']]) }}" class="hover:underline" style="color:var(--red)">{{ $t['tablet'] }}</a></td>
+                    <td class="text-left font-mono font-semibold" style="min-width:11rem"><a href="{{ route('suivis.rapport-tablettes', $base + ['tablet' => $t['tablet']]) }}" class="hover:underline" style="color:var(--red)">{{ $t['tablet'] }}</a></td>
                     <td class="text-left text-[11px]">{{ $t['agents'] ?: '—' }}</td>
                     <td>{{ $t['activeDays'] }}</td>
                     <td>{!! $z($m['aVisited']) !!}</td><td>{!! $z($m['aFollowed']) !!}</td><td>{!! $z($m['aNets']) !!}</td>

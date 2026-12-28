@@ -49,6 +49,7 @@
         ::-webkit-scrollbar-track { background:#F1F5F9; }
         ::-webkit-scrollbar-thumb { background:#CBD5E1; border-radius:3px; }
     </style>
+    @include('partials.responsive')
 </head>
 <body>
 
@@ -97,7 +98,7 @@
 <div class="max-w-screen-xl mx-auto px-6 py-8 space-y-8">
 
     {{-- En-tête du rapport (visible à l'impression) --}}
-    <div class="card p-6 flex items-start justify-between gap-6">
+    <div class="card p-6 flex flex-wrap items-start justify-between gap-6">
         <div class="flex items-center gap-5">
             <img src="/icons/icon.svg" alt="AIRID" class="w-14 h-14 hidden print:block">
             <div>
@@ -106,7 +107,7 @@
                 <p class="text-slate-500 text-sm mt-1">Étude ENDURE-Net · District de Dassa-Zoumè · Bénin</p>
             </div>
         </div>
-        <div class="text-right flex-shrink-0">
+        <div class="sm:text-right flex-shrink-0">
             <p class="text-xs text-slate-400 uppercase tracking-wider mb-0.5">Généré le</p>
             <p class="text-sm font-bold text-slate-700">{{ now()->format('d/m/Y') }}</p>
             <p class="text-xs text-slate-400">{{ now()->format('H:i') }}</p>

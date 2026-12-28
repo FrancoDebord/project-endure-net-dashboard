@@ -51,6 +51,7 @@
             margin-top: .5rem;
         }
     </style>
+    @include('partials.responsive')
 </head>
 <body class="min-h-screen">
 

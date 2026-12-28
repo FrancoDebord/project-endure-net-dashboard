@@ -42,6 +42,7 @@
         .bar-row + .bar-row { margin-top:2px; }
         .legend-dot { width:.7rem; height:.7rem; border-radius:3px; display:inline-block; }
     </style>
+    @include('partials.responsive')
 </head>
 <body>
 @php
@@ -179,7 +180,7 @@
     <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
         <section class="card p-5 xl:col-span-2">
             <h2 class="section-title mb-3">Activité par binôme</h2>
-            <table class="tbl">
+            <div class="overflow-x-auto"><table class="tbl">
                 <thead><tr><th>Binôme</th><th class="num">Soumissions</th><th class="num">Ménages</th><th class="num">Entretiens</th>
                     <th class="num">Refus</th><th class="num">Absents</th><th class="num">Introuv.</th><th>Période</th></tr></thead>
                 <tbody>
@@ -195,11 +196,11 @@
                     <tr><td colspan="8" class="text-center text-gray-400 py-6">Aucune soumission.</td></tr>
                 @endforelse
                 </tbody>
-            </table>
+            </table></div>
         </section>
         <section class="card p-5">
             <h2 class="section-title mb-3">Soumissions par jour</h2>
-            <table class="tbl">
+            <div class="overflow-x-auto"><table class="tbl">
                 <thead><tr><th>Date de visite</th><th class="num">Soumissions</th><th class="num">Entretiens</th></tr></thead>
                 <tbody>
                 @forelse (array_reverse($data['byDate']) as $d)
@@ -208,7 +209,7 @@
                     <tr><td colspan="3" class="text-center text-gray-400 py-6">Aucune soumission.</td></tr>
                 @endforelse
                 </tbody>
-            </table>
+            </table></div>
         </section>
     </div>
 @endif
