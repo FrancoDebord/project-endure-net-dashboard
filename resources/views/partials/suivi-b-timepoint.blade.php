@@ -23,6 +23,18 @@
         }
         return $h . '</div>';
     };
+    // Une carte par question, répartie par bras
+    $armSplit = function (string $title, string $key, string $totKey, string $unit) use ($d, $armColor, $barList) {
+        $h = '<p class="section-title mb-3">' . e($title) . '</p><div class="grid grid-cols-2 gap-4">';
+        foreach ($d['byArm'] as $bk => $a) {
+            $c  = $armColor[$bk] ?? '#374151';
+            $an = $a['nets'];
+            $h .= '<div class="min-w-0"><span class="text-xs font-bold" style="color:' . $c . '">' . e($a['label']) . '</span>'
+                . '<p class="text-[11px] text-gray-400 mt-0.5 mb-2">' . $an[$totKey] . ' ' . e($unit) . '</p>'
+                . $barList($an[$key], $c, (int) $an[$totKey]) . '</div>';
+        }
+        return $h . '</div>';
+    };
 @endphp
 
 @if ($s['hhVisited'] === 0)
@@ -92,35 +104,18 @@
     @endforeach
 </section>
 
-{{-- ── Usage des moustiquaires prélevées ─────────────────────────────── --}}
-<section class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-    <div class="card p-5">
-        <p class="section-title mb-1">Où la moustiquaire a été trouvée</p>
-        <p class="text-xs text-gray-400 mb-3">{{ $n['verified'] }} moustiquaire(s) vérifiée(s)</p>
-        {!! $barList($n['locations'], '#0EA5E9', $n['verified']) !!}
-    </div>
-    <div class="card p-5">
-        <p class="section-title mb-1">Utilisation sur 7 nuits</p>
-        <p class="text-xs text-gray-400 mb-3">{{ $n['verified'] }} moustiquaire(s) vérifiée(s)</p>
-        {!! $barList($n['use7'], '#2563EB', $n['verified']) !!}
-    </div>
-    <div class="card p-5">
-        <p class="section-title mb-1">Usage selon la saison</p>
-        <p class="text-xs text-gray-400 mb-3">{{ $n['verified'] }} moustiquaire(s) vérifiée(s)</p>
-        {!! $barList($n['seasonal'], '#16A34A', $n['verified']) !!}
-    </div>
-    <div class="card p-5">
-        <p class="section-title mb-1">Utilisateur principal</p>
-        {!! $barList($n['mainUser'], '#F59E0B', $n['verified']) !!}
-    </div>
-    <div class="card p-5">
-        <p class="section-title mb-1">Type de couchage</p>
-        {!! $barList($n['sleepPlace'], '#64748B', $n['verified']) !!}
-    </div>
-    <div class="card p-5">
-        <p class="section-title mb-1">Produit du dernier lavage</p>
-        {!! $barList($n['washProduct'], '#8B5CF6', $n['washed']) !!}
-    </div>
+{{-- ── Usage des moustiquaires prélevées, par bras ────────────────────── --}}
+<section class="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
+    @foreach ([
+        ['Où la moustiquaire a été trouvée', 'locations',   'verified', 'vérifiée(s)'],
+        ['Utilisation sur 7 nuits',          'use7',        'verified', 'vérifiée(s)'],
+        ['Usage selon la saison',            'seasonal',    'verified', 'vérifiée(s)'],
+        ['Utilisateur principal',            'mainUser',    'verified', 'vérifiée(s)'],
+        ['Type de couchage',                 'sleepPlace',  'verified', 'vérifiée(s)'],
+        ['Produit du dernier lavage',        'washProduct', 'washed',   'déjà lavée(s)'],
+    ] as [$title, $key, $totKey, $unit])
+    <div class="card p-5">{!! $armSplit($title, $key, $totKey, $unit) !!}</div>
+    @endforeach
 </section>
 
 {{-- ── Alertes ────────────────────────────────────────────────────────── --}}

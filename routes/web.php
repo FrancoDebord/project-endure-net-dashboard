@@ -51,8 +51,10 @@ Route::middleware('auth')->group(function () {
     // Suivi Cohortes A et B : suivi individuel des ménages + listes PDF par DAG
     Route::get('/suivi-a/menages',     [SuiviCohorteController::class, 'index'])->defaults('cohort', 'a')->name('suivi-a.menages');
     Route::get('/suivi-a/menages/pdf', [SuiviCohorteController::class, 'pdf'])->defaults('cohort', 'a')->name('suivi-a.menages.pdf');
+    Route::get('/suivi-a/graphiques',  [SuiviCohorteController::class, 'charts'])->defaults('cohort', 'a')->name('suivi-a.graphiques');
     Route::get('/suivi-b/menages',     [SuiviCohorteController::class, 'index'])->defaults('cohort', 'b')->name('suivi-b.menages');
     Route::get('/suivi-b/menages/pdf', [SuiviCohorteController::class, 'pdf'])->defaults('cohort', 'b')->name('suivi-b.menages.pdf');
+    Route::get('/suivi-b/graphiques',  [SuiviCohorteController::class, 'charts'])->defaults('cohort', 'b')->name('suivi-b.graphiques');
 
     // Cohorte B — sélection aléatoire des ménages pour le prélèvement des moustiquaires
     Route::get('/cohorte-b/selection',                    [CohortBSelectionController::class, 'index'])->name('cb.selection.index');

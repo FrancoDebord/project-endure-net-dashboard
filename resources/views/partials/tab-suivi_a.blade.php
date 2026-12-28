@@ -11,11 +11,18 @@
                     <p class="section-title mb-1">Suivi Cohorte A — Attrition et intégrité des moustiquaires</p>
                     <p class="text-xs text-gray-500">Suivis à 6, 12, 24 et 36 mois. Formulaires remplis dans chaque ménage de la Cohorte A :</p>
                 </div>
-                <a href="{{ route('suivi-a.menages') }}"
-                   class="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-white sm:whitespace-nowrap sm:shrink-0"
-                   style="background:var(--red)">
-                    Suivi des ménages &amp; listes PDF par DAG →
-                </a>
+                <div class="flex flex-wrap gap-2 sm:shrink-0">
+                    <a href="{{ route('suivi-a.graphiques') }}"
+                       class="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold sm:whitespace-nowrap border-2"
+                       style="border-color:var(--red);color:var(--red)">
+                        📊 Graphiques par question
+                    </a>
+                    <a href="{{ route('suivi-a.menages') }}"
+                       class="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-white sm:whitespace-nowrap sm:shrink-0"
+                       style="background:var(--red)">
+                        Suivi des ménages &amp; listes PDF par DAG →
+                    </a>
+                </div>
             </div>
             <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 mt-3">
                 <div class="flex flex-wrap gap-1.5">
@@ -79,7 +86,7 @@
                 </table>
             </div>
             <p class="px-5 py-2 text-[11px] text-gray-400 italic border-t border-gray-50">
-                « Moustiq. évaluées » = instances Form 7 / moustiquaires de l'étude distribuées (baseline) aux ménages dont le suivi est réalisé.
+                « Moustiq. évaluées » = moustiquaires de l'étude ayant une fiche Form 7 / moustiquaires distribuées (baseline), dans les ménages dont le suivi est réalisé. Une moustiquaire est comptée une seule fois ; le détail est dans chaque suivi.
                 pHI calculé sur les moustiquaires présentes et disponibles : bon ≤ 64, acceptable 65–642, déchiré ≥ 643.
             </p>
         </section>
@@ -171,7 +178,7 @@
             </div>
             @endif
             <p class="px-5 py-2 text-[11px] text-gray-400 italic border-t border-gray-50">
-                <b>Attrition moustiquaires</b> = moustiquaires de l'étude absentes / moustiquaires évaluées (Form 7) au suivi.
+                <b>Attrition moustiquaires</b> = moustiquaires de l'étude absentes / moustiquaires évaluées (Form 7), dans les ménages dont le suivi est réalisé. Les moustiquaires des ménages perdus de vue ne sont pas comptées comme perdues : leur sort est inconnu.
                 <b>Usure</b> : détruite, jetée, utilisée à d'autres usages. <b>Autres causes</b> : volée, vendue, donnée, utilisée par la famille ailleurs.
                 <b>Non précisée</b> : « autre » ou « ne sait pas ».
                 <b>Attrition ménages</b> = suivis non réalisés / ménages clôturés (réalisés + non réalisés) ; les ménages en cours de saisie ne sont pas comptés.

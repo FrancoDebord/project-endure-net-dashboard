@@ -74,7 +74,7 @@
             <p class="text-[11px] font-bold uppercase tracking-wide text-gray-500 mb-2">Moustiquaires de l'étude (Form 7)</p>
             <div class="space-y-2 mb-4">
                 @foreach ([
-                    ['Évaluées / distribuées (ménages suivis)', $an['assessed'], $a['netsExpectedDone'], '#64748B'],
+                    ['Évaluées / distribuées (ménages au suivi réalisé)', $an['assessed'], $a['netsExpectedDone'], '#64748B'],
                     ['Présentes', $an['present'], $an['assessed'], $c],
                     ['Suspendues (parmi présentes)', $an['hanging'], $an['present'], '#0EA5E9'],
                     ['Utilisées la nuit dernière', $an['usedLastNight'], $an['present'], '#16A34A'],
@@ -266,7 +266,7 @@
 </section>
 @endif
 
-{{-- ── Répartitions Form 7 — par moustiquaire de l'étude (bras) ─────── --}}
+{{-- ── Rapprochement évaluées / distribuées, puis répartitions du Form 7 ── --}}
 @php
     $barList = function (array $items, string $color, int $total) use ($pct) {
         if (empty($items)) return '<p class="text-xs text-gray-300 italic">Aucune donnée</p>';
@@ -296,6 +296,8 @@
         return $h . '</div>';
     };
 @endphp
+@include('partials.suivi-a-rapprochement')
+
 <section class="grid grid-cols-1 xl:grid-cols-3 gap-6">
     <div class="card p-5">{!! $armSplit('Attrition — sort des moustiquaires absentes', fn($an) => $an['absent'] . ' absente(s) sur ' . $an['assessed'] . ' évaluée(s)', 'absenceReasons', 'absent') !!}</div>
     <div class="card p-5">{!! $armSplit('Où la moustiquaire a été trouvée', fn($an) => $an['present'] . ' présente(s)', 'locations', 'present') !!}</div>
@@ -668,7 +670,8 @@
                         <td class="py-1.5 px-3 font-mono whitespace-nowrap">{{ $r['hh'] }}</td>
                         <td class="py-1.5 px-3 whitespace-nowrap">{{ $r['village'] }}</td>
                         <td class="py-1.5 px-3 text-center">{{ $r['num'] ?: '—' }}</td>
-                        <td class="py-1.5 px-3 font-mono">{{ $r['code'] ?: '—' }}</td>
+                        <td class="py-1.5 px-3 font-mono">{{ $r['code'] ?: '—' }}
+                            @if ($r['reason'] !== \App\Services\Form7NetReconciler::OK)<span class="block font-sans text-[10px] text-amber-700">Non comptée : {{ mb_strtolower(\App\Services\Form7NetReconciler::LABELS[$r['reason']] ?? '') }}</span>@endif</td>
                         <td class="py-1.5 px-3 whitespace-nowrap">{{ $r['date'] ?: '—' }}</td>
                         <td class="py-1.5 px-3 text-center">{!! $yn($r['present']) !!}</td>
                         <td class="py-1.5 px-3">{{ $r['present'] === '0' ? $r['absence'] : $r['location'] }}</td>

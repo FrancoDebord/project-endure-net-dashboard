@@ -68,11 +68,12 @@ class CohortAFollowUpService
     private const NET_NOT_HANGING = [
         '1' => 'Trop difficile à suspendre', '2' => 'Trop courte', '3' => 'Pas d\'espace',
         '4' => 'Personne pour la suspendre', '5' => 'Sera suspendue plus tard', '6' => 'Suspendue uniquement la nuit',
-        '7' => 'Gardée jusqu\'à usure des autres', '96' => 'Autre', '98' => 'Ne sait pas',
+        '7' => 'Gardée jusqu\'à usure des autres', '8' => 'Complètement déchirée', '96' => 'Autre', '98' => 'Ne sait pas',
     ];
     private const NET_SLEEPING_PLACES = [
         '1' => 'Lit avec cadre (complet)', '2' => 'Lit à structure simple', '3' => 'Matelas en mousse',
         '4' => 'Natte en paille', '5' => 'Sur herbe', '6' => 'À même le sol', '7' => 'Jamais utilisée',
+        '99' => 'Autre',
     ];
     private const NET_NOT_USED_REASONS = [
         '1' => 'Pas de moustiques', '2' => 'Pas de paludisme', '3' => 'Trop chaud', '4' => 'N\'aime pas l\'odeur',
@@ -122,7 +123,7 @@ class CohortAFollowUpService
      * Charge tous les suivis Cohorte A.
      * @return array{households: Collection, timepoints: array, dags: array}
      */
-    public const COMPUTED_CACHE_KEY = 'cohortA.followup.computed.v8';
+    public const COMPUTED_CACHE_KEY = 'cohortA.followup.computed.v9';
 
     public function loadAll(): array
     {
@@ -178,6 +179,21 @@ class CohortAFollowUpService
         if ($holes !== '1') return null;
         $h = self::holeCounts($r);
         return $h[1] * 1 + $h[2] * 23 + $h[3] * 196 + $h[4] * 576;
+    }
+
+    /** Classe d'état physique : bon (≤ 64), acceptable (65–642), déchiré (≥ 643 ou 999) ; null si non évaluable */
+    public static function phiCategory(array $r): ?string
+    {
+        if (($r['net_present'] ?? '') === '1' && ($r['net_location'] ?? '') !== '6'
+            && ($r['fu_bednet_seen'] ?? '') !== '0' && self::isFullyTorn($r)) return 'dechire';
+        $v = self::phi($r);
+        return $v === null ? null : ($v <= 64 ? 'bon' : ($v <= 642 ? 'acceptable' : 'dechire'));
+    }
+
+    /** Clé unique d'une fiche Form 7 dans un événement */
+    private static function f7Key(array $r): string
+    {
+        return $r['household_id'] . '#' . ($r['redcap_repeat_instance'] ?? '');
     }
 
     /** Zones de comptage des trous du Form 7 : toit + 4 côtés */
@@ -270,7 +286,8 @@ class CohortAFollowUpService
         $notHung   = $present->whereIn('net_location', ['3', '4', '5']);
         $notUsed   = $present->where('net_used_last_night', '0');
         $washedRows= $present->where('itn_ever_washed', '1');
-        $holeRows  = $present->where('itn_has_holes', '1')->where('net_location', '!=', '6');
+        $holeRows  = $present->where('itn_has_holes', '1')->where('net_location', '!=', '6')
+            ->filter(fn($r) => ($r['fu_bednet_seen'] ?? '') !== '0'); // Q22 à Q30 : moustiquaires vues seulement
         $washCounts= $washedRows->pluck('itn_wash_count_6m')->filter(fn($v) => is_numeric($v))->map(fn($v) => (int) $v);
         $durations = $present->pluck('net_duration_months')->filter(fn($v) => is_numeric($v) && (int) $v !== 98)->map(fn($v) => (int) $v);
         $sleepers  = $present->where('net_used_last_night', '1')->pluck('fu_num_pers_net')->filter(fn($v) => is_numeric($v) && (int) $v > 0)->map(fn($v) => (int) $v);
@@ -346,6 +363,9 @@ class CohortAFollowUpService
         $f9ByHh = $f9All->groupBy('household_id');
         $memByHh= $memAll->groupBy('household_id');
 
+        // Fiches Form 7 rapprochées des moustiquaires distribuées : clé de fiche => motif
+        $f7Class = [];
+
         $filled = fn(array $r, array $fields) => collect($fields)->contains(fn($f) => ($r[$f] ?? '') !== '');
         $alerts = [];
 
@@ -361,7 +381,7 @@ class CohortAFollowUpService
             $alerts[] = ['type' => 'warning', 'hh' => $id, 'msg' => 'Formulaires Cohorte A (Avant suivi / Form 7 / Form 9) saisis pour un ménage hors Cohorte A'];
         }
 
-        $hhRows = $cohortA->map(function ($hh, $id) use ($main, $f7ByHh, $f9ByHh, $memByHh, $baselineNets, $filled, $expectedCode, &$alerts) {
+        $hhRows = $cohortA->map(function ($hh, $id) use ($main, $f7ByHh, $f9ByHh, $memByHh, $baselineNets, $filled, $expectedCode, &$alerts, &$f7Class) {
             $m    = $main->get($id, []);
             $f7   = $f7ByHh->get($id, collect());
             $f9   = $f9ByHh->get($id, collect());
@@ -381,6 +401,11 @@ class CohortAFollowUpService
                 : ($fuDone === '1' ? 'realise' : ($fuDone === '0' ? 'non_realise' : 'en_cours'));
 
             $netsExpected = (int) $baselineNets->get($id, 0);
+            // Une moustiquaire distribuée = une fiche au plus (hors fiches vides, doublons et moustiquaires non distribuées)
+            $class = Form7NetReconciler::classify($f7->keyBy(fn($r) => self::f7Key($r)), $hh['netCodes'] ?? [], $status);
+            $f7Class += $class;
+            $f7Nets = $f7->reject(fn($r) => in_array($class[self::f7Key($r)],
+                [Form7NetReconciler::EMPTY_FORM, Form7NetReconciler::DUPLICATE, Form7NetReconciler::NOT_LISTED], true));
             // Form 9 : piloté par Q29 (moustiquaire) et Q30 (nb_moustiquaires) du Questionnaire Base
             $otherNetsYes = ($m['moustiquaire'] ?? '') === '1';
             $otherNetsN   = $otherNetsYes ? (int) ($m['nb_moustiquaires'] ?? 0) : 0;
@@ -391,7 +416,7 @@ class CohortAFollowUpService
                 if (!$forms['visite'])  $missing[] = 'Visite';
                 if (!$forms['qb'])      $missing[] = 'Quest. Base';
                 if (!$forms['membres']) $missing[] = 'Membres';
-                if ($f7->count() < $netsExpected) $missing[] = 'Form 7 (' . $f7->count() . '/' . $netsExpected . ')';
+                if ($f7Nets->count() < $netsExpected) $missing[] = 'Form 7 (' . $f7Nets->count() . '/' . $netsExpected . ')';
                 if ($otherNetsYes && $f9->count() < $otherNetsN) $missing[] = 'Form 9 (' . $f9->count() . '/' . $otherNetsN . ')';
             }
 
@@ -406,6 +431,15 @@ class CohortAFollowUpService
             $dupNets = $f7->pluck('fu_num_hh_itn')->filter()->duplicates()->unique()->values();
             if ($dupNets->isNotEmpty()) {
                 $alerts[] = ['type' => 'critical', 'hh' => $id, 'msg' => 'Moustiquaire(s) n° ' . $dupNets->implode(', ') . ' saisie(s) plusieurs fois dans le Form 7'];
+            }
+            $classN = array_count_values($class);
+            if ($nEmpty = $classN[Form7NetReconciler::EMPTY_FORM] ?? 0) {
+                $alerts[] = ['type' => 'warning', 'hh' => $id, 'msg' => "{$nEmpty} Form 7 sans réponse à Q5 (fiche vide à compléter ou supprimer)"];
+            }
+            $notListed = $f7->filter(fn($r) => $class[self::f7Key($r)] === Form7NetReconciler::NOT_LISTED)
+                ->map(fn($r) => ($r['fu_itn_id_saisie'] ?? '') ?: 'sans code');
+            if ($notListed->isNotEmpty()) {
+                $alerts[] = ['type' => 'critical', 'hh' => $id, 'msg' => 'Form 7 pour une moustiquaire absente de la distribution baseline : ' . $notListed->implode(', ')];
             }
             if (!$otherNetsYes && $f9->count() > 0) {
                 $alerts[] = ['type' => 'warning', 'hh' => $id, 'msg' => 'Form 9 rempli alors que Q29 du Questionnaire Base ≠ Oui'];
@@ -433,7 +467,8 @@ class CohortAFollowUpService
                 'otherNetsN'    => $otherNetsN,
                 'netsExpected'  => $netsExpected,
                 'f7Count'       => $f7->count(),
-                'netsPresent'   => $f7->where('net_present', '1')->count(),
+                'f7Nets'        => $f7Nets->count(),
+                'netsPresent'   => $f7Nets->where('net_present', '1')->count(),
                 'f9Count'       => $f9->count(),
                 'memCount'      => $mem->count(),
                 '_m'            => $m,
@@ -442,10 +477,13 @@ class CohortAFollowUpService
 
         // Restreindre les instances répétées aux ménages de la Cohorte A
         $f7A  = $f7All->filter(fn($r) => $cohortA->has($r['household_id']));
+        // Indicateurs Form 7 : seulement les moustiquaires distribuées, une fois chacune, des ménages au suivi réalisé
+        // (même population que le dénominateur « distribuées »)
+        $f7Kept = $f7A->filter(fn($r) => ($f7Class[self::f7Key($r)] ?? '') === Form7NetReconciler::OK);
         $f9A  = $f9All->filter(fn($r) => $cohortA->has($r['household_id']));
         $memA = $memAll->filter(fn($r) => $cohortA->has($r['household_id']));
 
-        $summarize = function (Collection $hhs, Collection $f7, Collection $f9, Collection $mem) {
+        $summarize = function (Collection $hhs, Collection $f7Forms, Collection $f7, Collection $f9, Collection $mem) use ($f7Class) {
             $mains   = $hhs->pluck('_m');
             $done    = $hhs->where('status', 'realise');
             $notDone = $mains->where('fu_done', '0');
@@ -462,6 +500,9 @@ class CohortAFollowUpService
                 'netsExpected'  => $hhs->sum('netsExpected'),
                 'netsExpectedDone' => $done->sum('netsExpected'),
                 'nets'          => $this->cohortANetStats($f7),
+                // Passage du nombre de fiches Form 7 au nombre de moustiquaires évaluées
+                'f7Forms'       => $f7Forms->count(),
+                'f7ByReason'    => $f7Forms->countBy(fn($r) => $f7Class[self::f7Key($r)] ?? '')->all(),
                 'hhNewNets'     => $hhs->where('newNets', true)->count(),
                 'newNetsTotal'  => $hhs->sum('newNetsN'),
                 'newNetSources' => collect(self::NEW_NET_SOURCES)
@@ -481,26 +522,29 @@ class CohortAFollowUpService
             ];
         };
 
-        $all  = $summarize($hhRows, $f7A, $f9A, $memA);
+        $all  = $summarize($hhRows, $f7A, $f7Kept, $f9A, $memA);
         $byArm = [];
         foreach (self::BRAS_LABELS as $bk => $bl) {
             $ids = $hhRows->where('brasKey', $bk)->pluck('id')->flip();
             $byArm[$bk] = ['label' => $bl] + $summarize(
                 $hhRows->where('brasKey', $bk),
                 $f7A->filter(fn($r) => $ids->has($r['household_id'])),
+                $f7Kept->filter(fn($r) => $ids->has($r['household_id'])),
                 $f9A->filter(fn($r) => $ids->has($r['household_id'])),
                 $memA->filter(fn($r) => $ids->has($r['household_id']))
             );
         }
 
         // Détail par moustiquaire (Form 7)
-        $netRows = $f7A->map(function ($r) use ($cohortA) {
+        $netRows = $f7A->map(function ($r) use ($cohortA, $f7Class) {
             $hh = $cohortA->get($r['household_id'], []);
             return [
                 'hh'       => $r['household_id'],
                 'bras'     => $hh['bras'] ?? '—',
                 'brasKey'  => $hh['brasKey'] ?? '',
                 'village'  => $hh['village'] ?? '—',
+                'instance' => $r['redcap_repeat_instance'] ?? '',
+                'reason'   => $f7Class[self::f7Key($r)] ?? '',
                 'num'      => $r['fu_num_hh_itn'] ?? '',
                 'code'     => $r['fu_itn_id_saisie'] ?? '',
                 'date'     => $r['afw_date'] ?? '',
@@ -515,6 +559,15 @@ class CohortAFollowUpService
                 'fullyTorn'=> ($r['net_present'] ?? '') === '1' && self::isFullyTorn($r),
             ];
         })->sortBy(fn($r) => [$r['hh'], (int) $r['num']])->values()->all();
+
+        // Répartition de chaque question du Form 7 (graphiques)
+        $questions = QuestionBreakdown::build(
+            Form7Questions::definitions(),
+            $f7Kept,
+            $hhRows->pluck('brasKey', 'id')->all(),
+            array_map('strval', array_keys(self::BRAS_LABELS)),
+            ['phi' => fn($r) => self::phiCategory($r)]
+        );
 
         // Réponses ouvertes du Form 7
         $openAnswers = [];
@@ -545,7 +598,7 @@ class CohortAFollowUpService
             'missing'       => $h['missing'],
             'notDoneReason' => self::FU_NOTDONE_REASONS[$h['notDoneReason']] ?? '',
             'moved'         => $h['moved'],
-            'netsAssessed'  => $h['f7Count'],
+            'netsAssessed'  => $h['f7Nets'],
             'netsPresent'   => $h['netsPresent'],
             'netsExpected'  => $h['netsExpected'],
         ]])->all();
@@ -582,6 +635,7 @@ class CohortAFollowUpService
             'statusById' => $statusById,
             'netRows'    => $netRows,
             'openAnswers'=> $openAnswers,
+            'questions'  => $questions,
             'alerts'     => $alerts,
             'outside'    => $outside->all(),
             'tabletDaily'=> self::tabletDaily($main),

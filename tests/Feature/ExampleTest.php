@@ -20,7 +20,7 @@ class ExampleTest extends TestCase
     /** Les pages internes ne sont jamais servies sans connexion */
     public function test_internal_pages_require_authentication(): void
     {
-        foreach (['/cohorte-b/selection', '/accumulation-mii'] as $url) {
+        foreach (['/cohorte-b/selection', '/accumulation-mii', '/suivi-a/graphiques', '/suivi-b/graphiques'] as $url) {
             $this->get($url)->assertRedirect(route('login'));
         }
     }

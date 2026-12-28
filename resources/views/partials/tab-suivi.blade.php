@@ -20,6 +20,11 @@
                        style="border-color:var(--red);color:var(--red)">
                         🎲 Sélection des ménages (30 moustiq./bras)
                     </a>
+                    <a href="{{ route('suivi-b.graphiques') }}"
+                       class="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold sm:whitespace-nowrap border-2"
+                       style="border-color:var(--red);color:var(--red)">
+                        📊 Graphiques par question
+                    </a>
                     <a href="{{ route('suivi-b.menages') }}"
                        class="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-white sm:whitespace-nowrap"
                        style="background:var(--red)">

@@ -26,6 +26,8 @@ class SuiviCohorteController extends Controller
             'b' => [
                 'letter'       => 'B',
                 'route'        => 'suivi-b.menages',
+                'chartsRoute'  => 'suivi-b.graphiques',
+                'tabUrl'       => '/tableau/suivi-cohorte-b',
                 'service'      => CohortBFollowUpService::class,
                 'computedKey'  => CohortBFollowUpService::COMPUTED_CACHE_KEY,
                 'cachePrefix'  => 'fu_b',
@@ -43,6 +45,8 @@ class SuiviCohorteController extends Controller
             default => [
                 'letter'       => 'A',
                 'route'        => 'suivi-a.menages',
+                'chartsRoute'  => 'suivi-a.graphiques',
+                'tabUrl'       => '/tableau/suivi-cohorte-a',
                 'pdfView'      => 'suivi-a-menages-pdf',
                 'service'      => CohortAFollowUpService::class,
                 'computedKey'  => CohortAFollowUpService::COMPUTED_CACHE_KEY,
@@ -61,6 +65,50 @@ class SuiviCohorteController extends Controller
         };
     }
 
+    /** Recharger les données de suivi depuis REDCap (les données baseline restent en cache) */
+    private function reload(array $cfg): void
+    {
+        Cache::store('file')->forget($cfg['computedKey']);
+        foreach ($cfg['events'] as $event) {
+            RedCapService::forgetFollowUp("redcap.{$cfg['cachePrefix']}.$event");
+        }
+    }
+
+    /** GET /suivi-{a|b}/graphiques?suivi=suivi6 — un graphique et son tableau par question, par bras puis deux bras */
+    public function charts(Request $request): View|\Illuminate\Http\RedirectResponse
+    {
+        set_time_limit(300);
+        $cfg   = $this->cfg($request);
+        $suivi = $this->validSuivi($cfg, $request->query('suivi'));
+
+        if ($request->boolean('refresh')) {
+            $this->reload($cfg);
+            return redirect()->route($cfg['chartsRoute'], ['suivi' => $suivi]);
+        }
+
+        $d = app($cfg['service'])->loadAll()['timepoints'][$suivi] ?? [];
+        $sections = $cfg['letter'] === 'B' ? [
+            ['id' => 'f10',  'title' => 'Form 10 — résultats par question', 'source' => 'Cohorte B · Form 10',
+             'sub' => "Une fiche par moustiquaire de l'étude : devenir, usage, lavage et retrait", 'questions' => $d['questions'] ?? []],
+            ['id' => 'f10a', 'title' => 'Form 10a — possibilité de retrait', 'source' => 'Cohorte B · Form 10a',
+             'sub' => 'Une fiche par ménage visité', 'questions' => $d['questions10a'] ?? []],
+        ] : [
+            ['id' => 'f7', 'title' => 'Form 7 — résultats par question', 'source' => 'Cohorte A · Form 7',
+             'sub' => "Une fiche par moustiquaire de l'étude, dans les ménages au suivi réalisé", 'questions' => $d['questions'] ?? []],
+        ];
+
+        return view('suivi-graphiques', [
+            'cfg'      => $cfg,
+            'suivi'    => $suivi,
+            'suivis'   => $cfg['suivis'],
+            'arms'     => $d['byArm'] ?? [],
+            // Seulement les questions ayant au moins une réponse à ce suivi
+            'sections' => collect($sections)
+                ->map(fn($s) => ['questions' => collect($s['questions'])->filter(fn($q) => array_sum($q['n']) > 0)->values()] + $s)
+                ->filter(fn($s) => $s['questions']->isNotEmpty())->values(),
+        ]);
+    }
+
     /** GET /suivi-{a|b}/menages — suivi individuel des ménages + export PDF par DAG */
     public function index(Request $request): View|\Illuminate\Http\RedirectResponse
     {
@@ -68,11 +116,7 @@ class SuiviCohorteController extends Controller
         $cfg = $this->cfg($request);
 
         if ($request->boolean('refresh')) {
-            // Recharger les données de suivi depuis REDCap (les données baseline restent en cache)
-            Cache::store('file')->forget($cfg['computedKey']);
-            foreach ($cfg['events'] as $event) {
-                \App\Services\RedCapService::forgetFollowUp("redcap.{$cfg['cachePrefix']}.$event");
-            }
+            $this->reload($cfg);
             return redirect()->route($cfg['route'], $request->except(['refresh', 'page']));
         }
 

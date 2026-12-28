@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Cache;
  */
 class CohortBFollowUpService
 {
-    public const COMPUTED_CACHE_KEY = 'cohortB.followup.computed.v7';
+    public const COMPUTED_CACHE_KEY = 'cohortB.followup.computed.v9';
 
     /** Code de cb_followup_event par suivi */
     public const FU_B_CODES  = ['suivi6' => '1', 'suivi12' => '2', 'suivi18' => '3', 'suivi24' => '4', 'suivi36' => '5'];
@@ -266,6 +266,12 @@ class CohortBFollowUpService
             $byArm[$bk] = ['label' => $bl] + $summarize($hhRows->where('brasKey', $bk), $f10B->filter(fn($r) => $ids->has($r['household_id'])));
         }
 
+        // Répartition de chaque question, par bras (graphiques)
+        $armOf = $hhRows->pluck('brasKey', 'id')->all();
+        $armKeys = array_map('strval', array_keys($byArm));
+        $questions    = QuestionBreakdown::build(Form10Questions::nets(), $f10B, $armOf, $armKeys);
+        $questions10a = QuestionBreakdown::build(Form10Questions::households(), $f10aByHh->values(), $armOf, $armKeys);
+
         $netRows = $f10B->map(function ($r) use ($cohortB) {
             $hh   = $cohortB->get($r['household_id'], []);
             $code = self::netCode($r);
@@ -316,6 +322,7 @@ class CohortBFollowUpService
             'summary' => $all, 'byArm' => $byArm,
             'households' => $households, 'byCluster' => $byCluster,
             'statusById' => $statusById, 'netRows' => $netRows, 'alerts' => $alerts,
+            'questions' => $questions, 'questions10a' => $questions10a,
             'cumulativeWithdrawn' => count($withdrawn),
         ];
     }
